@@ -1080,7 +1080,7 @@ async function editPrinter(printerId, event) {
 
     if (usernameInput) usernameInput.value = printer.authUsername || '';
     if (passwordInput) passwordInput.value = printer.authPassword || '';
-    if (saveCredsInput) saveCredsInput.checked = !!(printer.authUsername && printer.authPassword);
+    if (saveCredsInput) saveCredsInput.checked = printer.authSave !== false;
   } else if (printerType === 'bambu') {
     const accessCodeInput = document.getElementById('editAccessCode');
     const serialNumberInput = document.getElementById('editSerialNumber');
@@ -1162,6 +1162,9 @@ async function savePrinterChanges() {
     const typeInput = document.getElementById('editPrinterType');
     const nameInput = document.getElementById('editPrinterName');
     const ipInput = document.getElementById('editPrinterIP');
+    const connectionKey = () =>
+      JSON.stringify([printer.ip, printer.port, printer.authUsername, printer.authPassword]);
+    const oldConnectionKey = connectionKey();
 
     if (nameInput) printer.name = nameInput.value.trim();
     if (ipInput) printer.ip = ipInput.value.trim();
@@ -1177,6 +1180,15 @@ async function savePrinterChanges() {
       const webPortInput = document.getElementById('editWebInterfacePort');
       if (portInput) printer.port = portInput.value.trim();
       if (webPortInput) printer.webPort = webPortInput.value.trim();
+
+      const usernameInput = document.getElementById('editKlipperUsername');
+      const passwordInput = document.getElementById('editKlipperPassword');
+      const saveCredsInput = document.getElementById('editKlipperSaveCreds');
+      if (usernameInput) printer.authUsername = usernameInput.value.trim();
+      if (passwordInput) printer.authPassword = passwordInput.value;
+      // Без галочки логин и пароль действуют только до закрытия программы
+      if (saveCredsInput) printer.authSave = saveCredsInput.checked;
+      if (connectionKey() !== oldConnectionKey) resetKlipperAuth(printer);
     } else if (printer.type === 'bambu') {
       const accessCodeInput = document.getElementById('editAccessCode');
       const serialNumberInput = document.getElementById('editSerialNumber');
@@ -3106,11 +3118,10 @@ async function testKlipperConnection(printer, isManualCheck = false) {
   let websocketSuccess = false;
 
   try {
-    // ПРАВИЛЬНО: используем port (7125) для Moonraker API!
-    const response = await fetch(`http://${printer.ip}:${printer.port}/printer/info`, {
-      method: 'GET',
+    if (isManualCheck) allowKlipperLoginRetry(printer);
+    const response = await klipperFetch(printer, '/printer/info', {
       headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(CONFIG.CONNECTION_TIMEOUT),
+      timeout: CONFIG.CONNECTION_TIMEOUT,
     });
 
     if (response.ok) {
@@ -3123,61 +3134,17 @@ async function testKlipperConnection(printer, isManualCheck = false) {
       printer.connectionType = 'HTTP';
       printer.lastUpdate = new Date();
       printer.requiresAuth = false; // Сбрасываем флаг при успешном подключении
-      printer.hasConnectedWithoutAuth = true; // Отмечаем, что принтер подключался без авторизации
+      printer.hasConnectedWithoutAuth = !printer.authToken;
       httpSuccess = true;
 
       addConsoleMessage(`✅ ${printer.name} - ${t('http_success')}`, 'info');
       await getPrinterObjects(printer);
     } else if (response.status === 401 || response.status === 403) {
-      // Требуется авторизация - устанавливаем флаг только если принтер еще не подключался без авторизации
-      if (!printer.hasConnectedWithoutAuth) {
-        printer.requiresAuth = true;
-      }
-      // Пробуем с токеном (если есть)
-      if (printer.authToken) {
-        const tokenResponse = await fetch(`http://${printer.ip}:${printer.port}/printer/info`, {
-          method: 'GET',
-          headers: {
-            Accept: 'application/json',
-            Authorization: `Bearer ${printer.authToken}`,
-          },
-          signal: AbortSignal.timeout(CONFIG.AUTH_TIMEOUT),
-        });
-
-        if (tokenResponse.ok) {
-          const tokenData = await tokenResponse.json();
-          if (tokenData.result) {
-            deepMerge(printer.data, { info: tokenData.result });
-          }
-
-          printer.connectionType = 'HTTP';
-          printer.lastUpdate = new Date();
-          printer.requiresAuth = false; // Сбрасываем флаг при успешной авторизации
-          printer.hasConnectedWithoutAuth = false; // Сбрасываем флаг, так как потребовалась авторизация
-          httpSuccess = true;
-
-          addConsoleMessage(`✅ ${printer.name} - ${t('http_success')} (authenticated)`, 'info');
-          await getPrinterObjects(printer);
-        } else {
-          // Токен не работает, показываем модальное окно
-          if (isManualCheck) {
-            addConsoleMessage(`🔐 ${printer.name} - ${t('klipper_auth_desc')}`, 'warning');
-            openKlipperAuthModal(printer);
-          } else {
-            addConsoleMessage(`🔐 ${printer.name} - ${t('klipper_auth_desc')}`, 'warning');
-          }
-          throw new Error(`HTTP ${response.status} (auth required)`);
-        }
-      } else {
-        // Нет токена - показываем модальное окно
-        if (isManualCheck) {
-          addConsoleMessage(`🔐 ${printer.name} - ${t('klipper_auth_desc')}`, 'warning');
-          openKlipperAuthModal(printer);
-        } else {
-          addConsoleMessage(`🔐 ${printer.name} - ${t('klipper_auth_desc')}`, 'warning');
-        }
-        throw new Error(`HTTP ${response.status} (auth required)`);
-      }
+      // Логина и пароля нет либо принтер их не принял
+      const reason = printer.authRejected ? 'klipper_auth_failed' : 'klipper_auth_desc';
+      addConsoleMessage(`🔐 ${printer.name} - ${t(reason)}`, 'warning');
+      if (isManualCheck) openKlipperAuthModal(printer);
+      throw new Error(`HTTP ${response.status} (auth required)`);
     } else {
       throw new Error(`HTTP ${response.status}`);
     }
@@ -3234,8 +3201,8 @@ async function testKlipperConnection(printer, isManualCheck = false) {
 
 async function discoverPrinterObjects(printer) {
   try {
-    const response = await fetch(`http://${printer.ip}:${printer.port}/printer/objects/list`, {
-      signal: AbortSignal.timeout(CONFIG.CONNECTION_TIMEOUT),
+    const response = await klipperFetch(printer, '/printer/objects/list', {
+      timeout: CONFIG.CONNECTION_TIMEOUT,
     });
 
     if (response.ok) {
@@ -3288,12 +3255,9 @@ async function getPrinterObjects(printer) {
     }
 
     const queryString = queryObjects.join('&');
-    const response = await fetch(
-      `http://${printer.ip}:${printer.port}/printer/objects/query?${queryString}`,
-      {
-        signal: AbortSignal.timeout(CONFIG.CONNECTION_TIMEOUT),
-      },
-    );
+    const response = await klipperFetch(printer, `/printer/objects/query?${queryString}`, {
+      timeout: CONFIG.CONNECTION_TIMEOUT,
+    });
 
     if (response.ok) {
       const data = await response.json();
@@ -3316,10 +3280,10 @@ async function getPrinterObjects(printer) {
 
 // 4.4. WebSocket Management
 
-function setupWebSocketConnection(printer) {
-  return new Promise((resolve, reject) => {
-    const wsUrl = `ws://${printer.ip}:${printer.port}/websocket`;
+async function setupWebSocketConnection(printer) {
+  const wsUrl = await klipperWebSocketUrl(printer, CONFIG.CONNECTION_TIMEOUT);
 
+  return new Promise((resolve, reject) => {
     try {
       if (websocketConnections[printer.id]) {
         websocketConnections[printer.id].close();
@@ -3447,29 +3411,15 @@ async function updatePrinterData(printer) {
   if (printer.connectionType === 'WebSocket') return;
 
   try {
-    let response;
-
-    // ПРАВИЛЬНО: используем port (7125) для Moonraker API!
-    // Сначала пробуем без авторизации
-    response = await fetch(
-      `http://${printer.ip}:${printer.port}/printer/objects/query?print_stats&display_status&virtual_sdcard&extruder&heater_bed`,
-      {
-        signal: AbortSignal.timeout(CONFIG.CONNECTION_TIMEOUT),
-      },
+    const response = await klipperFetch(
+      printer,
+      '/printer/objects/query?print_stats&display_status&virtual_sdcard&extruder&heater_bed',
+      { timeout: CONFIG.CONNECTION_TIMEOUT },
     );
 
-    // Если получили 401/403, пробуем с JWT токеном (если есть)
-    if (!response.ok && (response.status === 401 || response.status === 403) && printer.authToken) {
-      console.log(`[UPDATE] Using JWT token for ${printer.name}`);
-      response = await fetch(
-        `http://${printer.ip}:${printer.port}/printer/objects/query?print_stats&display_status&virtual_sdcard&extruder&heater_bed`,
-        {
-          headers: {
-            Authorization: `Bearer ${printer.authToken}`,
-          },
-          signal: AbortSignal.timeout(CONFIG.AUTH_TIMEOUT),
-        },
-      );
+    // Доступ пропал (например, сменили пароль): не показываем старые данные как текущие
+    if (response.status === 401 || response.status === 403) {
+      throw new Error(`HTTP ${response.status} (auth required)`);
     }
 
     if (response.ok) {
@@ -5684,6 +5634,9 @@ async function savePrintersToStorage() {
 
       // Klipper - шифруем данные авторизации
       if (p.type === 'klipper' && window.electronAPI && window.electronAPI.encrypt) {
+        data.authSave = p.authSave !== false;
+      }
+      if (data.authSave) {
         if (p.authUsername) {
           data.authUsername = await window.electronAPI.encrypt(p.authUsername);
         }
@@ -7744,14 +7697,14 @@ function openKlipperAuthModal(printer) {
   const passwordField = document.getElementById('klipperAuthPassword');
   const saveCredsField = document.getElementById('klipperAuthSaveCreds');
 
-  if (usernameField && !usernameField.value) {
+  if (usernameField) {
     usernameField.value = printer.authUsername || '';
   }
-  if (passwordField && !passwordField.value) {
+  if (passwordField) {
     passwordField.value = printer.authPassword || '';
   }
   if (saveCredsField) {
-    saveCredsField.checked = true;
+    saveCredsField.checked = printer.authSave !== false;
   }
 
   modal.style.display = 'block';
@@ -7768,37 +7721,11 @@ function openKlipperAuthModal(printer) {
 /**
  * Закрывает модальное окно авторизации
  */
-async function closeKlipperAuthModal() {
+function closeKlipperAuthModal() {
   const modal = document.getElementById('klipperAuthModal');
-  if (!modal) return;
-
-  // Сохраняем данные при закрытии, если пользователь хочет
-  if (currentAuthPrinter) {
-    const username = document.getElementById('klipperAuthUsername').value.trim();
-    const password = document.getElementById('klipperAuthPassword').value.trim();
-    const saveCreds = document.getElementById('klipperAuthSaveCreds').checked;
-
-    if (saveCreds && username && password) {
-      currentAuthPrinter.authUsername = username;
-      currentAuthPrinter.authPassword = password;
-
-      // Обновляем в массиве printers
-      const printerIndex = printers.findIndex((p) => p.id === currentAuthPrinter.id);
-      if (printerIndex !== -1) {
-        printers[printerIndex].authUsername = username;
-        printers[printerIndex].authPassword = password;
-      }
-
-      // Сохраняем
-      await savePrintersToStorage();
-    }
-  }
-
-  modal.style.display = 'none';
+  if (modal) modal.style.display = 'none';
+  // Логин и пароль сохраняет testKlipperAuth() после успешной проверки
   currentAuthPrinter = null;
-
-  // НЕ очищаем поля формы - пользователь может повторно использовать те же данные
-  // Это позволяет многократно проверять подключение без повторного ввода данных
 }
 
 /**
@@ -7807,240 +7734,64 @@ async function closeKlipperAuthModal() {
 async function testKlipperAuth() {
   if (!currentAuthPrinter) return;
 
+  const printer = currentAuthPrinter;
   const username = document.getElementById('klipperAuthUsername').value.trim();
-  const password = document.getElementById('klipperAuthPassword').value.trim();
+  const password = document.getElementById('klipperAuthPassword').value;
   const saveCreds = document.getElementById('klipperAuthSaveCreds').checked;
 
   if (!username || !password) {
     addConsoleMessage(t('fill_all_fields') || 'Please fill in all fields', 'error');
-
-    // Разблокируем все поля после ошибки валидации
     unlockKlipperAuthFields();
-
-    // Фокусируемся на поле username
-    const usernameField = document.getElementById('klipperAuthUsername');
-    if (usernameField) {
-      usernameField.focus();
-    }
-
+    document.getElementById('klipperAuthUsername')?.focus();
     return;
   }
 
-  // Показываем индикатор загрузки
-  const testBtn = document.querySelector('#klipperAuthModal .btn-primary');
-  const originalText = testBtn.textContent;
-  testBtn.textContent = '⏳ Testing...';
+  const testBtn = document.querySelector('#klipperAuthModal [onclick="testKlipperAuth()"]');
+  testBtn.textContent = `⏳ ${t('klipper_auth_testing')}`;
   testBtn.disabled = true;
 
+  // Проверяем на копии: неверные данные не должны заменить сохранённые
+  const candidate = {
+    ip: printer.ip,
+    port: printer.port,
+    authUsername: username,
+    authPassword: password,
+  };
+  let resultKey;
   try {
-    // Тестируем подключение с авторизацией
-    console.log(`[AUTH] Testing auth for ${currentAuthPrinter.name} with username: ${username}`);
-
-    // ПРАВИЛЬНАЯ авторизация через Moonraker API согласно официальной документации!
-    let success = false;
-    try {
-      // Шаг 1: Сначала пробуем прямое подключение к /printer/info
-      console.log(`[AUTH] Testing direct connection to /printer/info first...`);
-
-      // Пробуем только порты, которые ввел пользователь для принтера
-      const portsToTry = [
-        currentAuthPrinter.port, // Основной порт принтера
-        currentAuthPrinter.webPort, // Веб-порт принтера (если есть)
-      ].filter((port, index, arr) => port && arr.indexOf(port) === index);
-
-      let directResponse = null;
-      let workingPort = null;
-
-      for (const port of portsToTry) {
-        try {
-          const response = await fetch(`http://${currentAuthPrinter.ip}:${port}/printer/info`, {
-            signal: AbortSignal.timeout(5000),
-          });
-
-          if (response.ok) {
-            directResponse = response;
-            workingPort = port;
-            break;
-          }
-        } catch (error) {
-          // Продолжаем с следующим портом
-        }
-      }
-
-      if (!directResponse) {
-        throw new Error('No working ports found');
-      }
-
-      // Обновляем порт принтера, если нашли рабочий
-      if (workingPort && workingPort !== currentAuthPrinter.port) {
-        currentAuthPrinter.port = workingPort;
-        // Обновляем в массиве printers
-        const printerIndex = printers.findIndex((p) => p.id === currentAuthPrinter.id);
-        if (printerIndex !== -1) {
-          printers[printerIndex].port = workingPort;
-        }
-      }
-
-      if (directResponse.ok) {
-        // Принтер работает без авторизации
-        success = true;
-      } else if (directResponse.status === 401 || directResponse.status === 403) {
-        // Принтер требует авторизацию
-
-        // Шаг 2: Проверяем, нужна ли авторизация через /access/info
-        try {
-          const infoResponse = await fetch(
-            `http://${currentAuthPrinter.ip}:${currentAuthPrinter.port}/access/info`,
-            {
-              signal: AbortSignal.timeout(10000),
-            },
-          );
-
-          if (infoResponse.ok) {
-            const infoData = await infoResponse.json();
-
-            if (infoData.result && infoData.result.login_required) {
-              // Шаг 3: Получаем JWT токен через /access/login
-              const loginResponse = await fetch(
-                `http://${currentAuthPrinter.ip}:${currentAuthPrinter.port}/access/login`,
-                {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    username,
-                    password,
-                    source: 'moonraker',
-                  }),
-                  signal: AbortSignal.timeout(10000),
-                },
-              );
-
-              if (loginResponse.ok) {
-                const loginData = await loginResponse.json();
-
-                if (loginData.result && loginData.result.token) {
-                  // Шаг 4: Тестируем JWT токен на /printer/info
-                  const testResponse = await fetch(
-                    `http://${currentAuthPrinter.ip}:${currentAuthPrinter.port}/printer/info`,
-                    {
-                      headers: { Authorization: `Bearer ${loginData.result.token}` },
-                      signal: AbortSignal.timeout(10000),
-                    },
-                  );
-
-                  if (testResponse.ok) {
-                    success = true;
-                    currentAuthPrinter.authToken = loginData.result.token;
-                    currentAuthPrinter.refreshToken = loginData.result.refresh_token;
-                  }
-                }
-              }
-            }
-          }
-        } catch (infoError) {
-          // Если не можем проверить /access/info, пробуем напрямую /access/login
-          const loginResponse = await fetch(
-            `http://${currentAuthPrinter.ip}:${currentAuthPrinter.port}/access/login`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                username,
-                password,
-                source: 'moonraker',
-              }),
-              signal: AbortSignal.timeout(10000),
-            },
-          );
-
-          if (loginResponse.ok) {
-            const loginData = await loginResponse.json();
-
-            if (loginData.result && loginData.result.token) {
-              // Тестируем JWT токен на /printer/info
-              const testResponse = await fetch(
-                `http://${currentAuthPrinter.ip}:${currentAuthPrinter.port}/printer/info`,
-                {
-                  headers: { Authorization: `Bearer ${loginData.result.token}` },
-                  signal: AbortSignal.timeout(10000),
-                },
-              );
-
-              if (testResponse.ok) {
-                success = true;
-                currentAuthPrinter.authToken = loginData.result.token;
-                currentAuthPrinter.refreshToken = loginData.result.refresh_token;
-              }
-            }
-          }
-        }
-      }
-    } catch (error) {
-      // Обрабатываем ошибку без лишнего логирования
-    }
-
-    // ВСЕГДА сохраняем данные, если пользователь хочет
-    if (saveCreds) {
-      currentAuthPrinter.authUsername = username;
-      currentAuthPrinter.authPassword = password;
-
-      // Обновляем в массиве printers
-      const printerIndex = printers.findIndex((p) => p.id === currentAuthPrinter.id);
-      if (printerIndex !== -1) {
-        printers[printerIndex].authUsername = username;
-        printers[printerIndex].authPassword = password;
-        if (currentAuthPrinter.authToken) {
-          printers[printerIndex].authToken = currentAuthPrinter.authToken;
-        }
-      }
-
-      // Сохраняем
-      await savePrintersToStorage();
-    }
-
-    if (success) {
-      // Показываем успех на кнопке
-      const testBtn = document.querySelector('#klipperAuthModal .btn-primary');
-      if (testBtn) {
-        testBtn.textContent = `✅ ${t('klipper_auth_success')}`;
-        testBtn.className = 'btn btn-success';
-      }
-
-      // Закрываем модальное окно через 2 секунды
-      setTimeout(() => {
-        closeKlipperAuthModal();
-      }, 2000);
-
-      // Обновляем статус
-      currentAuthPrinter.status = 'ready';
-      currentAuthPrinter.connectionType = 'HTTP';
-      currentAuthPrinter.requiresAuth = false;
-
-      updatePrinterDisplay(currentAuthPrinter);
-      updatePrintersDisplay();
-    } else {
-      // Показываем ошибку на кнопке
-      const testBtn = document.querySelector('#klipperAuthModal .btn-primary');
-      if (testBtn) {
-        testBtn.textContent = `❌ ${t('klipper_auth_failed')}`;
-        testBtn.className = 'btn btn-danger';
-      }
-    }
+    const response = await klipperFetch(candidate, '/printer/info', {
+      timeout: CONFIG.CONNECTION_TIMEOUT,
+    });
+    if (response.ok) resultKey = 'klipper_auth_success';
+    else if (candidate.authRejected) resultKey = 'klipper_auth_failed';
+    else resultKey = 'klipper_connection_error';
   } catch (error) {
     console.error('Klipper auth test error:', error);
-
-    // Показываем ошибку на кнопке
-    const testBtn = document.querySelector('#klipperAuthModal .btn-primary');
-    if (testBtn) {
-      testBtn.textContent = `❌ ${t('klipper_auth_failed')}`;
-      testBtn.className = 'btn btn-danger';
-    }
-  } finally {
-    // Восстанавливаем кнопку
-    const testBtn = document.querySelector('#klipperAuthModal .btn-primary');
-    testBtn.textContent = originalText;
-    testBtn.disabled = false;
+    resultKey = 'klipper_connection_network_error';
   }
+
+  const success = resultKey === 'klipper_auth_success';
+  testBtn.textContent = `${success ? '✅' : '❌'} ${t(resultKey)}`;
+  testBtn.className = `btn ${success ? 'btn-success' : 'btn-danger'}`;
+  setTimeout(() => {
+    testBtn.textContent = t('klipper_auth_test_connection');
+    testBtn.className = 'btn btn-primary';
+    testBtn.disabled = false;
+  }, 3000);
+
+  if (!success) return;
+
+  resetKlipperAuth(printer);
+  printer.authUsername = username;
+  printer.authPassword = password;
+  printer.authSave = saveCreds;
+  if (candidate.authToken) printer.authToken = candidate.authToken;
+  await savePrintersToStorage();
+
+  setTimeout(() => {
+    if (currentAuthPrinter === printer) closeKlipperAuthModal();
+  }, 2000);
+  await testPrinterConnection(printer, true);
 }
 
 // Функция для тестирования подключения без авторизации

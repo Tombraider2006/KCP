@@ -455,13 +455,16 @@ function updateProgressItem(item, status, text) {
  * Загружает файл на Klipper принтер через Moonraker API
  */
 async function uploadFileToKlipper(printer, file) {
-  const { ip, port = 7125 } = printer;
-  const url = `http://${ip}:${port}/server/files/upload`;
+  // Вход до отправки файла: иначе большой файл пришлось бы передавать дважды
+  const access = await klipperFetch(printer, '/printer/info', { timeout: 15000 });
+  if (access.status === 401 || access.status === 403) {
+    throw new Error(`HTTP ${access.status}: принтер требует логин и пароль`);
+  }
 
   const formData = new FormData();
   formData.append('file', file);
 
-  const response = await fetch(url, {
+  const response = await klipperFetch(printer, '/server/files/upload', {
     method: 'POST',
     body: formData,
   });
@@ -477,8 +480,7 @@ async function uploadFileToKlipper(printer, file) {
   }
 
   // Запускаем печать
-  const printUrl = `http://${ip}:${port}/printer/print/start`;
-  const printResponse = await fetch(printUrl, {
+  const printResponse = await klipperFetch(printer, '/printer/print/start', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
