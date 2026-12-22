@@ -1,12 +1,15 @@
 # English texts of 3D Printer Control Panel.
 #
 # How to make your own translation:
-#   1. In the program: Language menu → "Translations folder…".
-#   2. Copy a sample (_sample_en.txt or _sample_ru.txt) under a new name without
-#      the leading "_", for example de.txt.
+#   1. In the program: Language menu → "Your own localization…" → languages folder link.
+#   2. Copy en.txt or ru.txt under a new name, for example de.txt. If Windows does not
+#      let you save in this folder, edit the copy on your desktop and then move it into
+#      the folder. Do not change en.txt and ru.txt themselves: updates replace them
+#      (the previous ones stay next to them as _old_en.txt and _old_ru.txt).
 #   3. Put your language code and name in the two lines below and translate the text
 #      to the right of "=". Do not change anything to the left of "=".
 #   4. Restart the program: the language appears in the Language menu.
+#   Files whose names start with "_" are not read.
 #
 # Rules: one line is one text; \n is a line break; words in curly brackets
 # ({name}, {count}…) are filled in by the program and must be kept; only the tags
@@ -657,7 +660,7 @@ last_update = Last Update
 camera_image_not_available = Camera image not available
 
 # Status history
-tab_history = 📊 History
+history = History
 history_interval = Interval:
 history_5m = 5 minutes
 history_15m = 15 minutes
@@ -695,7 +698,6 @@ menu_printers = Manage Printers
 menu_telegram = Telegram Connection
 menu_smart_plugs = Smart Plug Setup
 menu_close_to_tray = Close button minimizes to tray
-menu_language_folder = Translations folder…
 menu_help = Help
 menu_bambu_help = Bambu Lab Printer Setup
 menu_check_updates = Check for Updates
@@ -905,6 +907,12 @@ loading = Loading...
 ha_devices_not_found = No Home Assistant devices found
 unit_kwh = kWh
 web_ui_license = For commercial use, contact the developer for a license
+menu_own_localization = Your own localization…
+localization_title = 🌐 Your own localization
+localization_how = How to translate the program into your language is explained at the top of any localization file, for example <code>en.txt</code>.
+localization_folder = Folder with localization files:
+localization_restart = Put your file into this folder and restart the program: the language appears in the Language menu. Your files are kept when the program is updated.
+localization_share = You can share a finished translation: attach the file to an issue on GitHub so it can be included in the next version.
 
 # Printer interfaces window
 tabs_back_to_main = Back to main screen

@@ -198,6 +198,7 @@ async function initApp() {
     });
 
     window.electronAPI.onShowAboutModal(openAboutModal);
+    window.electronAPI.onShowLocalizationModal(openLocalizationModal);
     window.electronAPI.onPrinterTabAction(handlePrinterTabAction);
 
     // Слушаем изменения языка
@@ -211,6 +212,7 @@ async function initApp() {
           populateAnalyticsPrinterSelect();
           setAnalyticsTab(currentAnalyticsTab);
         }
+        if (document.getElementById('historyModal').style.display === 'block') renderStatusHistory();
         addConsoleMessage(t('language_changed'), 'info');
       });
     }
@@ -3466,12 +3468,6 @@ function setAnalyticsTab(tab) {
     return;
   }
 
-  if (tab === 'history') {
-    const { since, until } = getAnalyticsRange(period, custom);
-    renderStatusHistory(content, printerId, since, until);
-    return;
-  }
-
   if (tab === 'settings') {
     content.innerHTML = renderAnalyticsSettings();
     bindAnalyticsSettingsHandlers();
@@ -3661,7 +3657,6 @@ function localizeAnalyticsUi() {
   if (bEnergy) bEnergy.textContent = t('tab_energy');
   if (bSettings) bSettings.textContent = t('tab_settings');
   if (bHelp) bHelp.textContent = t('analytics_help');
-  document.getElementById('tabHistoryBtn').textContent = t('tab_history');
 }
 
 function bindAnalyticsFilters() {
@@ -3680,11 +3675,11 @@ function bindAnalyticsFilters() {
   if (printerSel) printerSel.onchange = () => setAnalyticsTab(currentAnalyticsTab); // Keep current tab
 }
 
-function getCustomRangeIfAny() {
-  const period = document.getElementById('analyticsPeriod').value;
+function getCustomRangeIfAny(prefix = 'analytics') {
+  const period = document.getElementById(`${prefix}Period`).value;
   if (period !== 'custom') return null;
-  const fromStr = document.getElementById('analyticsFrom').value;
-  const toStr = document.getElementById('analyticsTo').value;
+  const fromStr = document.getElementById(`${prefix}From`).value;
+  const toStr = document.getElementById(`${prefix}To`).value;
   const from = fromStr ? new Date(fromStr + 'T00:00:00').getTime() : null;
   const to = toStr ? new Date(toStr + 'T23:59:59').getTime() : null;
   if (!from || !to || from > to) return null;
@@ -8798,6 +8793,17 @@ async function updatePrinterPowerStatus(printerId) {
   } catch (error) {
     console.error('Error updating power status:', error);
   }
+}
+
+/** Окно «Своя локализация»: где инструкция, папка с файлами и куда прислать перевод. */
+async function openLocalizationModal() {
+  document.getElementById('localizationFolder').textContent =
+    await window.electronAPI.getLanguagesFolder();
+  document.getElementById('localizationModal').style.display = 'block';
+}
+
+function closeLocalizationModal() {
+  document.getElementById('localizationModal').style.display = 'none';
 }
 
 /**

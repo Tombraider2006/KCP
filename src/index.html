@@ -140,6 +140,9 @@
           <button class="btn btn-send-print" onclick="openMassPrintModal()">
             🖨️ <span data-i18n="mass_print_btn">Send to Print</span>
           </button>
+          <button class="btn btn-history" onclick="openHistoryModal()">
+            📊 <span data-i18n="history">History</span>
+          </button>
           <button class="btn btn-analytics" onclick="openAnalyticsModal()">
             📈 <span id="analyticsBtnText">Analytics</span>
           </button>
@@ -713,6 +716,36 @@
       </div>
     </div>
 
+    <!-- History Modal -->
+    <div id="historyModal" class="modal">
+      <div class="modal-content" style="max-width: 1100px">
+        <div class="modal-header">
+          <h3>📊 <span data-i18n="history">History</span></h3>
+          <span class="close" onclick="closeHistoryModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <div class="history-toolbar">
+            <label for="historyPeriod" data-i18n="period">Period:</label>
+            <select id="historyPeriod" onchange="renderStatusHistory()">
+              <option value="1d" data-i18n="period_day">Day</option>
+              <option value="7d" data-i18n="period_week" selected>Week</option>
+              <option value="30d" data-i18n="period_month">Month</option>
+              <option value="custom" data-i18n="period_custom">Custom</option>
+            </select>
+            <span id="historyCustomRange" hidden>
+              <input type="date" id="historyFrom" onchange="renderStatusHistory()" /> —
+              <input type="date" id="historyTo" onchange="renderStatusHistory()" />
+            </span>
+            <label for="historyPrinter" data-i18n="printer_filter">Printer:</label>
+            <select id="historyPrinter" onchange="renderStatusHistory()"></select>
+            <label for="historyInterval" data-i18n="history_interval">Interval:</label>
+            <select id="historyInterval" onchange="renderStatusHistory()"></select>
+          </div>
+          <div id="historyContent" class="analytics-card history"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- Analytics Modal -->
     <div id="analyticsModal" class="modal">
       <div class="modal-content" style="max-width: 1100px">
@@ -790,13 +823,6 @@
               id="tabEnergyBtn"
             >
               Энергопотребление
-            </button>
-            <button
-              class="btn btn-secondary btn-small"
-              onclick="setAnalyticsTab('history')"
-              id="tabHistoryBtn"
-            >
-              📊 История
             </button>
             <button
               class="btn btn-secondary btn-small"
@@ -1837,6 +1863,31 @@
           </p>
           <div class="button-group" style="margin-top: 20px">
             <button class="btn btn-secondary" id="aboutClose" onclick="closeAboutModal()"></button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Localization Modal -->
+    <div id="localizationModal" class="modal">
+      <div class="modal-content" style="max-width: 600px">
+        <div class="modal-header">
+          <h2 data-i18n="localization_title">🌐 Your own localization</h2>
+          <span class="close" onclick="closeLocalizationModal()">&times;</span>
+        </div>
+        <div class="modal-body localization-help">
+          <p data-i18n-html="localization_how"></p>
+          <p>
+            <span data-i18n="localization_folder"></span><br />
+            📁 <a href="#" id="localizationFolder" onclick="window.electronAPI.openLanguagesFolder(); return false"></a>
+          </p>
+          <p data-i18n="localization_restart"></p>
+          <p>
+            <span data-i18n="localization_share"></span><br />
+            🔗 <a href="#" onclick="openExternalUrl('https://github.com/Rodov/KCP/issues'); return false">github.com/Rodov/KCP/issues</a>
+          </p>
+          <div class="button-group" style="margin-top: 20px">
+            <button class="btn btn-secondary" onclick="closeLocalizationModal()" data-i18n="close">Close</button>
           </div>
         </div>
       </div>

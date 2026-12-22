@@ -11,6 +11,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onShowTelegramHelpModal: (callback) => ipcRenderer.on('show-telegram-help-modal', callback),
   onShowBambuHelpModal: (callback) => ipcRenderer.on('show-bambu-help-modal', callback),
   onCheckUpdatesMenu: (callback) => ipcRenderer.on('check-updates-menu', callback),
+  onShowLocalizationModal: (callback) => ipcRenderer.on('show-localization-modal', callback),
+  getLanguagesFolder: () => ipcRenderer.invoke('get-languages-folder'),
+  openLanguagesFolder: () => ipcRenderer.invoke('open-languages-folder'),
   onShowAboutModal: (callback) => ipcRenderer.on('show-about-modal', callback),
   onPrinterTabAction: (callback) =>
     ipcRenderer.on('printer-tab-action', (event, ...args) => callback(...args)),

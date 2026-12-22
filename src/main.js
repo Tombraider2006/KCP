@@ -386,9 +386,15 @@ function getBuiltInLanguagesDir() {
     : path.join(app.getAppPath(), 'languages');
 }
 
-// Переводы пользователя: эта папка не удаляется при обновлении программы
+// Здесь переводы хранила версия 1.6.67; на macOS и Linux папка программы закрыта для записи,
+// поэтому там это место остаётся основным
 function getUserLanguagesDir() {
   return path.join(app.getPath('userData'), 'languages');
+}
+
+/** Папка, куда пользователь кладёт свой файл локализации. */
+function getLanguagesDir() {
+  return process.platform === 'win32' ? path.resolve(getBuiltInLanguagesDir()) : getUserLanguagesDir();
 }
 
 function initLanguages() {
@@ -406,25 +412,13 @@ function setLanguage(code) {
   }
 }
 
-/** Открывает папку с переводами пользователя и кладёт туда образцы, если их ещё нет. */
-function openLanguagesFolder() {
-  const folder = getUserLanguagesDir();
-  try {
-    fs.mkdirSync(folder, { recursive: true });
-    for (const code of ['ru', 'en']) {
-      const sample = path.join(folder, `_sample_${code}_${APP_VERSION}.txt`);
-      if (!fs.existsSync(sample)) {
-        fs.writeFileSync(
-          sample,
-          fs.readFileSync(path.join(getBuiltInLanguagesDir(), `${code}.txt`)),
-        );
-      }
-    }
-  } catch (error) {
-    console.error('[Localization] Could not prepare translations folder:', error);
-  }
-  shell.openPath(folder);
-}
+ipcMain.handle('get-languages-folder', () => getLanguagesDir());
+
+ipcMain.handle('open-languages-folder', () => {
+  const folder = getLanguagesDir();
+  fs.mkdirSync(folder, { recursive: true });
+  return shell.openPath(folder);
+});
 
 ipcMain.on('get-localization', (event) => {
   event.returnValue = getLocalization();
@@ -519,7 +513,13 @@ function createApplicationMenu() {
           click: () => setLanguage(code),
         })),
         { type: 'separator' },
-        { label: t('menu_language_folder'), click: openLanguagesFolder },
+        {
+          label: t('menu_own_localization'),
+          click: () => {
+            showMainWindow();
+            mainWindow?.webContents.send('show-localization-modal');
+          },
+        },
       ],
     },
     {

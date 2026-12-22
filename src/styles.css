@@ -2392,17 +2392,44 @@ textarea[data-has-saved='true']:not(:focus) {
 }
 
 /* ===== КНОПКА «АНАЛИТИКА» ===== */
-.btn-analytics {
+.btn-history {
   background: linear-gradient(135deg, #2e7d32, #1f8a3b) !important;
   color: #fff !important;
   border-color: #43a047 !important;
 }
 
-.btn-analytics:hover {
+.btn-history:hover {
   background: linear-gradient(135deg, #388e3c, #28a745) !important;
 }
 
-/* ===== ИСТОРИЯ СТАТУСОВ (АНАЛИТИКА) ===== */
+.btn-analytics {
+  background: linear-gradient(135deg, #ffd54f, #ffc107) !important;
+  color: #212121 !important;
+  border-color: #ffca28 !important;
+}
+
+.btn-analytics:hover {
+  background: linear-gradient(135deg, #ffe082, #ffca28) !important;
+}
+
+.localization-help {
+  line-height: 1.6;
+}
+
+.localization-help p {
+  margin: 0 0 14px;
+}
+
+.localization-help a {
+  color: #00d4ff;
+  overflow-wrap: anywhere;
+}
+
+:root[data-theme='light'] .localization-help a {
+  color: #1565c0;
+}
+
+/* ===== ИСТОРИЯ СТАТУСОВ ===== */
 .history-ready {
   --history-color: #28a745;
 }
@@ -2425,16 +2452,18 @@ textarea[data-has-saved='true']:not(:focus) {
 
 .history-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-bottom: 12px;
 }
 
 .history-toolbar label {
-  margin: 0;
+  margin: 0 0 0 10px;
 }
 
-.history-toolbar select {
+.history-toolbar select,
+.history-toolbar input {
   width: auto;
 }
 

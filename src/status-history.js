@@ -1,8 +1,8 @@
 /**
- * История статусов: запись смен состояния и график на вкладке «История» аналитики.
+ * История статусов: запись смен состояния и график в окне «История».
  * Программа видит статусы, только пока запущена; время без неё остаётся на графике пустым.
  */
-/* global printers, t, currentLang, analytics */
+/* global printers, t, currentLang, analytics, getAnalyticsRange, getCustomRangeIfAny */
 
 const HISTORY_DAYS = 90;
 const HISTORY_TICK = 30 * 1000;
@@ -22,7 +22,6 @@ const HISTORY_INTERVALS = {
 const HISTORY_STATUSES = ['offline', 'ready', 'printing', 'paused', 'error'];
 
 let statusHistory = []; // { printerId, ts, status }; status null — программа закрыта
-let historyInterval = '15m';
 const historySession = new Map(); // принтер → статус, записанный в этом запуске
 const historyStartedAt = Date.now();
 let historyLastTick = 0;
@@ -133,30 +132,52 @@ const formatHistoryTime = (ts) =>
 const formatHistoryDate = (ts) =>
   new Date(ts).toLocaleDateString(currentLang, { day: 'numeric', month: 'short' });
 
+function openHistoryModal() {
+  const interval = document.getElementById('historyInterval');
+  if (!interval.options.length) {
+    for (const key of Object.keys(HISTORY_INTERVALS)) {
+      interval.add(new Option('', key, key === '15m', key === '15m'));
+    }
+  }
+  document.getElementById('historyModal').style.display = 'block';
+  renderStatusHistory();
+}
+
+function closeHistoryModal() {
+  document.getElementById('historyModal').style.display = 'none';
+}
+
+/** Список принтеров и названия интервалов: принтеры и язык могли поменяться. */
+function updateHistoryFilters() {
+  const printer = document.getElementById('historyPrinter');
+  const selected = printer.value;
+  printer.replaceChildren(new Option(t('all_printers'), 'all'));
+  for (const { id, name } of printers) printer.add(new Option(name, String(id)));
+  printer.value = selected;
+  if (printer.selectedIndex < 0) printer.value = 'all';
+
+  for (const option of document.getElementById('historyInterval').options) {
+    option.textContent = t(`history_${option.value}`);
+  }
+  document.getElementById('historyCustomRange').hidden =
+    document.getElementById('historyPeriod').value !== 'custom';
+}
+
 /** График: по строке на принтер, ступени — статусы, площадь под линией закрашена цветом статуса. */
-function renderStatusHistory(content, printerId, since, until) {
+function renderStatusHistory() {
+  updateHistoryFilters();
+  const printerId = document.getElementById('historyPrinter').value;
+  const historyInterval = document.getElementById('historyInterval').value;
+  const { since, until } = getAnalyticsRange(
+    document.getElementById('historyPeriod').value,
+    getCustomRangeIfAny('history'),
+  );
   const rows = printers
     .filter((p) => printerId === 'all' || String(p.id) === printerId)
     .map((p) => ({ name: p.name, segments: getHistorySegments(String(p.id), since, until) }))
     .filter((row) => row.segments.length);
-
-  content.innerHTML = `
-    <div class="analytics-card history">
-      <div class="history-toolbar">
-        <label for="historyInterval"></label>
-        <select id="historyInterval"></select>
-      </div>
-    </div>`;
-  const card = content.firstElementChild;
-  card.querySelector('label').textContent = t('history_interval');
-  const select = card.querySelector('select');
-  for (const key of Object.keys(HISTORY_INTERVALS)) {
-    select.add(new Option(t(`history_${key}`), key, false, key === historyInterval));
-  }
-  select.onchange = () => {
-    historyInterval = select.value;
-    renderStatusHistory(content, printerId, since, until);
-  };
+  const card = document.getElementById('historyContent');
+  card.replaceChildren();
 
   const element = (className, parent, text = '') => {
     const node = document.createElement('div');
