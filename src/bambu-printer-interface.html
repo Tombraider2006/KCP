@@ -1,0 +1,2479 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' 'unsafe-inline' data: http: https:; script-src 'self' 'unsafe-inline'; img-src 'self' data: http: https:;"
+    />
+    <title>Bambu Lab Printer Interface</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        background: linear-gradient(135deg, #0a1628 0%, #1a2942 50%, #0d1b2a 100%);
+        color: #e8e8e8;
+        height: 100vh;
+        overflow: auto;
+        padding: 20px;
+      }
+
+      .container {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 20px;
+      }
+
+      /* Header убран - название отображается во вкладке */
+
+      .status-indicator {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        animation: pulse 2s infinite;
+      }
+
+      .status-online {
+        background: #28a745;
+        box-shadow: 0 0 15px rgba(40, 167, 69, 0.8);
+      }
+
+      .status-offline {
+        background: #dc3545;
+        box-shadow: 0 0 15px rgba(220, 53, 69, 0.8);
+      }
+
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.5;
+        }
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+        gap: 20px;
+        margin-bottom: 25px;
+      }
+
+      .card {
+        background: rgba(10, 22, 40, 0.6);
+        border: 2px solid rgba(0, 212, 255, 0.2);
+        border-radius: 15px;
+        padding: 25px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        transition: all 0.3s ease;
+      }
+
+      .card:hover {
+        border-color: rgba(0, 212, 255, 0.4);
+        transform: translateY(-2px);
+        box-shadow: 0 6px 25px rgba(0, 0, 0, 0.4);
+      }
+
+      .card-title {
+        font-size: 18px;
+        font-weight: 600;
+        color: #00d4ff;
+        margin-bottom: 20px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .card-icon {
+        font-size: 24px;
+      }
+
+      .status-badge {
+        display: inline-block;
+        padding: 8px 16px;
+        border-radius: 20px;
+        font-weight: 600;
+        font-size: 16px;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+      }
+
+      .status-printing {
+        background: rgba(40, 167, 69, 0.2);
+        color: #5dff8f;
+        border: 2px solid rgba(40, 167, 69, 0.5);
+      }
+
+      .status-ready {
+        background: rgba(0, 123, 255, 0.2);
+        color: #4dabf7;
+        border: 2px solid rgba(0, 123, 255, 0.5);
+      }
+
+      .status-paused {
+        background: rgba(255, 193, 7, 0.2);
+        color: #ffc107;
+        border: 2px solid rgba(255, 193, 7, 0.5);
+      }
+
+      .status-error {
+        background: rgba(220, 53, 69, 0.2);
+        color: #ff6b6b;
+        border: 2px solid rgba(220, 53, 69, 0.5);
+      }
+
+      /* Control Buttons Styles */
+      .control-buttons {
+        display: flex;
+        gap: 12px;
+        justify-content: center;
+        flex-wrap: wrap;
+      }
+
+      .control-btn {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 20px;
+        border: none;
+        border-radius: 12px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        min-width: 100px;
+        justify-content: center;
+      }
+
+      .control-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+        transform: none !important;
+      }
+
+      .control-btn:not(:disabled):hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+      }
+
+      .pause-btn {
+        background: rgba(255, 193, 7, 0.2);
+        color: #ffc107;
+        border: 2px solid rgba(255, 193, 7, 0.5);
+      }
+
+      .pause-btn:not(:disabled):hover {
+        background: rgba(255, 193, 7, 0.3);
+        border-color: rgba(255, 193, 7, 0.7);
+      }
+
+      .resume-btn {
+        background: rgba(40, 167, 69, 0.2);
+        color: #5dff8f;
+        border: 2px solid rgba(40, 167, 69, 0.5);
+      }
+
+      .resume-btn:not(:disabled):hover {
+        background: rgba(40, 167, 69, 0.3);
+        border-color: rgba(40, 167, 69, 0.7);
+      }
+
+      .stop-btn {
+        background: rgba(220, 53, 69, 0.2);
+        color: #ff6b6b;
+        border: 2px solid rgba(220, 53, 69, 0.5);
+      }
+
+      .stop-btn:not(:disabled):hover {
+        background: rgba(220, 53, 69, 0.3);
+        border-color: rgba(220, 53, 69, 0.7);
+      }
+
+      .btn-icon {
+        font-size: 16px;
+      }
+
+      .status-complete {
+        background: rgba(108, 117, 125, 0.2);
+        color: #adb5bd;
+        border: 2px solid rgba(108, 117, 125, 0.5);
+      }
+
+      .status-offline {
+        background: rgba(220, 53, 69, 0.2);
+        color: #ff6b6b;
+        border: 2px solid rgba(220, 53, 69, 0.5);
+      }
+
+      .progress-container {
+        margin: 20px 0;
+      }
+
+      .progress-bar-wrapper {
+        width: 100%;
+        height: 30px;
+        background: rgba(0, 0, 0, 0.3);
+        border-radius: 15px;
+        overflow: hidden;
+        border: 2px solid rgba(0, 212, 255, 0.3);
+        position: relative;
+      }
+
+      .progress-bar {
+        height: 100%;
+        background: linear-gradient(90deg, #00d4ff, #4dabf7);
+        border-radius: 13px;
+        transition: width 0.5s ease;
+        box-shadow: 0 0 20px rgba(0, 212, 255, 0.5);
+      }
+
+      .progress-text {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        font-weight: 600;
+        font-size: 14px;
+        color: #fff;
+        text-shadow: 0 0 10px rgba(0, 0, 0, 0.8);
+      }
+
+      .file-name {
+        font-size: 16px;
+        color: #b8d4e8;
+        margin-top: 10px;
+        word-break: break-all;
+      }
+
+      .temp-grid {
+        display: grid;
+        gap: 15px;
+      }
+
+      .temp-item {
+        background: rgba(0, 0, 0, 0.2);
+        border: 1px solid rgba(0, 212, 255, 0.2);
+        border-radius: 10px;
+        padding: 15px;
+      }
+
+      .temp-label {
+        font-size: 14px;
+        color: #7ea8c8;
+        margin-bottom: 8px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .temp-value {
+        font-size: 32px;
+        font-weight: 700;
+        color: #00d4ff;
+        text-shadow: 0 0 15px rgba(0, 212, 255, 0.5);
+      }
+
+      .temp-target {
+        font-size: 14px;
+        color: #7ea8c8;
+        margin-top: 5px;
+      }
+
+      .info-item {
+        display: flex;
+        justify-content: space-between;
+        padding: 12px 0;
+        border-bottom: 1px solid rgba(0, 212, 255, 0.1);
+      }
+
+      .info-item:last-child {
+        border-bottom: none;
+      }
+
+      .info-label {
+        color: #7ea8c8;
+        font-weight: 500;
+      }
+
+      .info-value {
+        color: #e8e8e8;
+        font-weight: 600;
+      }
+
+      .no-data {
+        text-align: center;
+        padding: 40px;
+        color: #7ea8c8;
+        font-style: italic;
+      }
+
+      .loading {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        height: 200px;
+        gap: 20px;
+      }
+
+      .spinner {
+        width: 50px;
+        height: 50px;
+        border: 4px solid rgba(0, 212, 255, 0.2);
+        border-top: 4px solid #00d4ff;
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+      }
+
+      @keyframes spin {
+        0% {
+          transform: rotate(0deg);
+        }
+        100% {
+          transform: rotate(360deg);
+        }
+      }
+
+      .last-update {
+        text-align: center;
+        color: #7ea8c8;
+        font-size: 12px;
+        margin-top: 20px;
+        padding: 10px;
+        background: rgba(0, 0, 0, 0.2);
+        border-radius: 8px;
+      }
+
+      /* HMS Errors Styles */
+      .hms-errors-container {
+        background: linear-gradient(135deg, #dc2626 0%, #ef4444 100%);
+        border-radius: 12px;
+        padding: 20px;
+        margin-bottom: 20px;
+        box-shadow: 0 4px 15px rgba(220, 38, 38, 0.3);
+      }
+
+      .hms-errors-header {
+        display: flex;
+        align-items: center;
+        margin-bottom: 15px;
+      }
+
+      .hms-errors-title {
+        font-size: 18px;
+        font-weight: 600;
+        color: #ffffff;
+        margin-left: 10px;
+      }
+
+      .hms-error-item {
+        background: rgba(255, 255, 255, 0.1);
+        border-radius: 8px;
+        padding: 15px;
+        margin-bottom: 10px;
+        border-left: 4px solid #fbbf24;
+      }
+
+      .hms-error-item.high-severity {
+        border-left-color: #ef4444;
+      }
+
+      .hms-error-item.medium-severity {
+        border-left-color: #f59e0b;
+      }
+
+      .hms-error-item.low-severity {
+        border-left-color: #10b981;
+      }
+
+      .hms-error-title {
+        font-size: 16px;
+        font-weight: 600;
+        color: #ffffff;
+        margin-bottom: 5px;
+      }
+
+      .hms-error-description {
+        font-size: 14px;
+        color: #f3f4f6;
+        margin-bottom: 8px;
+      }
+
+      .hms-error-solution {
+        font-size: 13px;
+        color: #d1d5db;
+        font-style: italic;
+      }
+
+      .hms-error-code {
+        font-size: 12px;
+        color: #9ca3af;
+        font-family: monospace;
+        margin-top: 5px;
+      }
+
+      /* Camera Stream Styles */
+      .camera-container {
+        position: relative;
+        background: rgba(0, 0, 0, 0.8);
+        border-radius: 15px;
+        overflow: hidden;
+        border: 2px solid rgba(0, 212, 255, 0.3);
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+      }
+
+      .camera-header {
+        background: rgba(0, 212, 255, 0.1);
+        padding: 15px;
+        border-bottom: 1px solid rgba(0, 212, 255, 0.2);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .camera-controls {
+        display: flex;
+        gap: 10px;
+      }
+
+      .led-btn {
+        background: rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        border-radius: 6px;
+        padding: 8px 12px;
+        color: #ffffff;
+        cursor: pointer;
+        font-size: 16px;
+        transition: all 0.3s ease;
+      }
+
+      .led-btn:hover {
+        background: rgba(255, 255, 255, 0.2);
+        transform: translateY(-1px);
+      }
+
+      .led-btn.led-on:hover {
+        background: rgba(34, 197, 94, 0.3);
+        border-color: #22c55e;
+      }
+
+      .led-btn.led-off:hover {
+        background: rgba(239, 68, 68, 0.3);
+        border-color: #ef4444;
+      }
+
+      .led-btn.screenshot-btn:hover {
+        background: rgba(168, 85, 247, 0.3);
+        border-color: #a855f7;
+      }
+
+      /* Speed Control Styles */
+      .speed-controls {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .speed-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        padding: 12px 16px;
+        border: 2px solid rgba(255, 255, 255, 0.2);
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.05);
+        color: #ffffff;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        min-width: 80px;
+      }
+
+      .speed-btn:hover {
+        background: rgba(255, 255, 255, 0.1);
+        transform: translateY(-2px);
+      }
+
+      .speed-btn.active {
+        background: rgba(34, 197, 94, 0.3);
+        border-color: #22c55e;
+      }
+
+      .speed-icon {
+        font-size: 20px;
+      }
+
+      .current-speed {
+        font-size: 14px;
+        color: #22c55e;
+        font-weight: 600;
+      }
+
+      /* Temperature Control Styles */
+      .temp-controls {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+
+      .temp-control-group {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .temp-control-group label {
+        font-size: 14px;
+        color: #e5e7eb;
+        font-weight: 500;
+      }
+
+      .temp-input-group {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+
+      .temp-input {
+        flex: 1;
+        padding: 10px 12px;
+        border: 2px solid rgba(255, 255, 255, 0.2);
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.05);
+        color: #ffffff;
+        font-size: 14px;
+      }
+
+      .temp-input:focus {
+        outline: none;
+        border-color: #3b82f6;
+        background: rgba(255, 255, 255, 0.1);
+      }
+
+      .temp-btn {
+        padding: 10px 16px;
+        border: 2px solid rgba(59, 130, 246, 0.5);
+        border-radius: 6px;
+        background: rgba(59, 130, 246, 0.2);
+        color: #ffffff;
+        cursor: pointer;
+        font-size: 14px;
+        font-weight: 500;
+        transition: all 0.3s ease;
+      }
+
+      .temp-btn:hover {
+        background: rgba(59, 130, 246, 0.3);
+        border-color: #3b82f6;
+        transform: translateY(-1px);
+      }
+
+      /* Fan Control Styles */
+      .fan-controls {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+
+      .fan-control-group {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .fan-control-group label {
+        font-size: 14px;
+        color: #e5e7eb;
+        font-weight: 500;
+      }
+
+      .fan-input-group {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+
+      .fan-slider {
+        flex: 1;
+        height: 6px;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.1);
+        outline: none;
+        -webkit-appearance: none;
+      }
+
+      .fan-slider::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: #3b82f6;
+        cursor: pointer;
+        border: 2px solid #ffffff;
+      }
+
+      .fan-slider::-moz-range-thumb {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: #3b82f6;
+        cursor: pointer;
+        border: 2px solid #ffffff;
+      }
+
+      .fan-value {
+        min-width: 40px;
+        text-align: center;
+        font-size: 14px;
+        color: #ffffff;
+        font-weight: 500;
+      }
+
+      .fan-btn {
+        padding: 8px 12px;
+        border: 2px solid rgba(59, 130, 246, 0.5);
+        border-radius: 6px;
+        background: rgba(59, 130, 246, 0.2);
+        color: #ffffff;
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 500;
+        transition: all 0.3s ease;
+      }
+
+      .fan-btn:hover {
+        background: rgba(59, 130, 246, 0.3);
+        border-color: #3b82f6;
+        transform: translateY(-1px);
+      }
+
+      /* File Upload Styles */
+      .file-upload-controls {
+        display: flex;
+        flex-direction: column;
+        gap: 15px;
+      }
+
+      .file-input-group {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .file-name-display {
+        color: #e5e7eb;
+        font-size: 14px;
+        flex: 1;
+        word-break: break-all;
+      }
+
+      .file-actions {
+        display: flex;
+        gap: 10px;
+      }
+
+      .file-btn {
+        padding: 10px 16px;
+        border: 2px solid rgba(59, 130, 246, 0.5);
+        border-radius: 6px;
+        background: rgba(59, 130, 246, 0.2);
+        color: #ffffff;
+        cursor: pointer;
+        font-size: 14px;
+        font-weight: 500;
+        transition: all 0.3s ease;
+      }
+
+      .file-btn:hover:not(:disabled) {
+        background: rgba(59, 130, 246, 0.3);
+        border-color: #3b82f6;
+        transform: translateY(-1px);
+      }
+
+      .file-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .file-btn.primary {
+        background: rgba(34, 197, 94, 0.2);
+        border-color: rgba(34, 197, 94, 0.5);
+      }
+
+      .file-btn.primary:hover:not(:disabled) {
+        background: rgba(34, 197, 94, 0.3);
+        border-color: #22c55e;
+      }
+
+      .file-btn.success {
+        background: rgba(16, 185, 129, 0.2);
+        border-color: rgba(16, 185, 129, 0.5);
+      }
+
+      .file-btn.success:hover:not(:disabled) {
+        background: rgba(16, 185, 129, 0.3);
+        border-color: #10b981;
+      }
+
+      .file-info {
+        margin-top: 5px;
+      }
+
+      .file-info-text {
+        color: #9ca3af;
+        font-size: 12px;
+      }
+
+      .upload-status {
+        margin-top: 10px;
+      }
+
+      .upload-progress {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .upload-progress-bar {
+        flex: 1;
+        height: 6px;
+        background: rgba(255, 255, 255, 0.1);
+        border-radius: 3px;
+        overflow: hidden;
+        position: relative;
+      }
+
+      .upload-progress-bar::after {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: -100%;
+        width: 100%;
+        height: 100%;
+        background: linear-gradient(90deg, #00d4ff, #4dabf7);
+        animation: upload-progress 2s infinite;
+      }
+
+      @keyframes upload-progress {
+        0% {
+          left: -100%;
+        }
+        100% {
+          left: 100%;
+        }
+      }
+
+      .upload-progress-text {
+        color: #00d4ff;
+        font-size: 12px;
+        font-weight: 500;
+      }
+
+      .camera-title {
+        color: #00d4ff;
+        font-size: 18px;
+        font-weight: 600;
+        text-shadow: 0 0 10px rgba(0, 212, 255, 0.5);
+      }
+
+      .camera-stream {
+        width: 100%;
+        height: 300px;
+        background: #000;
+        display: block;
+      }
+
+      .camera-error {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        height: 300px;
+        color: #ff6b6b;
+        text-align: center;
+        padding: 20px;
+      }
+
+      .camera-error-icon {
+        font-size: 48px;
+        margin-bottom: 15px;
+      }
+
+      .camera-error-text {
+        font-size: 16px;
+        margin-bottom: 10px;
+      }
+
+      .camera-error-details {
+        font-size: 12px;
+        color: #7ea8c8;
+      }
+
+      .camera-loading {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        height: 300px;
+        color: #00d4ff;
+      }
+
+      .camera-loading-spinner {
+        width: 40px;
+        height: 40px;
+        border: 3px solid rgba(0, 212, 255, 0.2);
+        border-top: 3px solid #00d4ff;
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+        margin-bottom: 15px;
+      }
+
+      /* Кнопка показа/скрытия чувствительных данных */
+      .toggle-visibility-btn {
+        background: rgba(0, 212, 255, 0.1);
+        border: 1px solid rgba(0, 212, 255, 0.3);
+        color: #00d4ff;
+        cursor: pointer;
+        padding: 4px 8px;
+        border-radius: 5px;
+        font-size: 14px;
+        transition: all 0.3s ease;
+        min-width: 30px;
+        height: 30px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .toggle-visibility-btn:hover {
+        background: rgba(0, 212, 255, 0.2);
+        border-color: #00d4ff;
+        transform: scale(1.05);
+      }
+
+      .toggle-visibility-btn:active {
+        transform: scale(0.95);
+      }
+
+      /* Маскированное значение */
+      .masked-value[data-masked='true'] {
+        filter: blur(5px);
+        user-select: none;
+        transition: filter 0.3s ease;
+      }
+
+      .masked-value[data-masked='false'] {
+        filter: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <!-- Шапка удалена - название отображается во вкладке -->
+
+      <div id="loadingContainer" class="loading">
+        <div class="spinner"></div>
+        <div>Loading printer data...</div>
+      </div>
+
+      <div id="contentContainer" style="display: none">
+        <div class="grid">
+          <!-- Status Card -->
+          <div class="card">
+            <div class="card-title">
+              <span class="card-icon">📊</span>
+              <span id="statusTitle">Status</span>
+            </div>
+            <div style="text-align: center">
+              <span class="status-badge" id="statusBadge">READY</span>
+            </div>
+          </div>
+
+          <!-- Printer Control Card -->
+          <div class="card">
+            <div class="card-title">
+              <span class="card-icon">🎮</span>
+              <span id="printerControlTitle">Printer Control</span>
+            </div>
+            <div class="control-buttons">
+              <button id="pauseBtn" class="control-btn pause-btn" disabled>
+                <span class="btn-icon">⏸️</span>
+                <span id="pauseText">Pause</span>
+              </button>
+              <button id="resumeBtn" class="control-btn resume-btn" disabled>
+                <span class="btn-icon">▶️</span>
+                <span id="resumeText">Resume</span>
+              </button>
+              <button id="stopBtn" class="control-btn stop-btn" disabled>
+                <span class="btn-icon">⏹️</span>
+                <span id="stopText">Stop</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Print Speed Control -->
+          <div class="card">
+            <div class="card-title">
+              <span class="card-icon">⚡</span>
+              <span>Print Speed</span>
+              <span class="current-speed" id="currentSpeed">Normal (2)</span>
+            </div>
+            <div class="speed-controls">
+              <button id="speed1Btn" class="speed-btn" data-speed="1">
+                <span class="speed-icon">🐌</span>
+                <span>Silent</span>
+              </button>
+              <button id="speed2Btn" class="speed-btn active" data-speed="2">
+                <span class="speed-icon">🚶</span>
+                <span>Normal</span>
+              </button>
+              <button id="speed3Btn" class="speed-btn" data-speed="3">
+                <span class="speed-icon">🏃</span>
+                <span>Sport</span>
+              </button>
+              <button id="speed4Btn" class="speed-btn" data-speed="4">
+                <span class="speed-icon">🚀</span>
+                <span>Ludicrous</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Temperature Control -->
+          <div class="card">
+            <div class="card-title">
+              <span class="card-icon">🌡️</span>
+              <span>Temperature Control</span>
+            </div>
+            <div class="temp-controls">
+              <div class="temp-control-group">
+                <label for="nozzleTemp">Nozzle Temperature (°C)</label>
+                <div class="temp-input-group">
+                  <input
+                    type="number"
+                    id="nozzleTemp"
+                    min="0"
+                    max="300"
+                    value="200"
+                    class="temp-input"
+                  />
+                  <button id="setNozzleTemp" class="temp-btn">Set</button>
+                </div>
+              </div>
+              <div class="temp-control-group">
+                <label for="bedTemp">Bed Temperature (°C)</label>
+                <div class="temp-input-group">
+                  <input
+                    type="number"
+                    id="bedTemp"
+                    min="0"
+                    max="120"
+                    value="60"
+                    class="temp-input"
+                  />
+                  <button id="setBedTemp" class="temp-btn">Set</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Fan Control -->
+          <div class="card">
+            <div class="card-title">
+              <span class="card-icon">🌀</span>
+              <span>Fan Control</span>
+            </div>
+            <div class="fan-controls">
+              <div class="fan-control-group">
+                <label for="chamberFan">Chamber Fan (%)</label>
+                <div class="fan-input-group">
+                  <input
+                    type="range"
+                    id="chamberFan"
+                    min="0"
+                    max="100"
+                    value="0"
+                    class="fan-slider"
+                  />
+                  <span class="fan-value" id="chamberFanValue">0%</span>
+                  <button id="setChamberFan" class="fan-btn">Set</button>
+                </div>
+              </div>
+              <div class="fan-control-group">
+                <label for="auxFan">Aux Fan (%)</label>
+                <div class="fan-input-group">
+                  <input type="range" id="auxFan" min="0" max="100" value="0" class="fan-slider" />
+                  <span class="fan-value" id="auxFanValue">0%</span>
+                  <button id="setAuxFan" class="fan-btn">Set</button>
+                </div>
+              </div>
+              <div class="fan-control-group">
+                <label for="coolingFan">Cooling Fan (%)</label>
+                <div class="fan-input-group">
+                  <input
+                    type="range"
+                    id="coolingFan"
+                    min="0"
+                    max="100"
+                    value="0"
+                    class="fan-slider"
+                  />
+                  <span class="fan-value" id="coolingFanValue">0%</span>
+                  <button id="setCoolingFan" class="fan-btn">Set</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- File Upload -->
+          <div class="card">
+            <div class="card-title">
+              <span class="card-icon">📁</span>
+              <span>Загрузка файлов</span>
+            </div>
+            <div class="file-upload-controls">
+              <div class="file-input-group">
+                <input type="file" id="fileInput" accept=".gcode,.3mf" style="display: none" />
+                <button id="selectFileBtn" class="file-btn">Выбрать файл</button>
+                <span id="selectedFileName" class="file-name-display">Нет файла</span>
+              </div>
+              <div class="file-actions">
+                <button id="uploadFileBtn" class="file-btn primary" disabled>Загрузить файл</button>
+                <button id="startPrintBtn" class="file-btn success" disabled>Начать печать</button>
+              </div>
+              <div class="file-info">
+                <small id="fileInfo" class="file-info-text"
+                  >Supported formats: .gcode (Max: 100MB)</small
+                >
+              </div>
+              <div id="uploadStatus" class="upload-status" style="display: none">
+                <div class="upload-progress">
+                  <div class="upload-progress-bar"></div>
+                  <span class="upload-progress-text">Uploading...</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Print Progress Card -->
+          <div class="card">
+            <div class="card-title">
+              <span class="card-icon">📈</span>
+              <span id="printProgressTitle">Print Progress</span>
+            </div>
+            <div class="progress-container">
+              <div class="progress-bar-wrapper">
+                <div class="progress-bar" id="progressBar" style="width: 0%"></div>
+                <div class="progress-text" id="progressText">0%</div>
+              </div>
+              <div class="file-name" id="fileName">No file</div>
+            </div>
+          </div>
+
+          <!-- Print Details Card -->
+          <div class="card">
+            <div class="card-title">
+              <span class="card-icon">📊</span>
+              <span id="printDetailsTitle">Print Details</span>
+            </div>
+            <div>
+              <div class="info-item">
+                <span class="info-label"
+                  >⏱️ <span id="remainingTimeLabel">Remaining Time</span>:</span
+                >
+                <span class="info-value" id="remainingTime">--</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label"
+                  >📐 <span id="currentLayerLabel">Current Layer</span>:</span
+                >
+                <span class="info-value" id="layerInfo">--</span>
+              </div>
+              <div class="info-item">
+                <span class="info-label">⚡ <span id="printSpeedLabel">Print Speed</span>:</span>
+                <span class="info-value" id="printSpeed">--</span>
+              </div>
+              <div class="info-item" id="amsStatusItem" style="display: none">
+                <span class="info-label">🎨 AMS Status:</span>
+                <span class="info-value" id="amsStatus">--</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Temperatures -->
+        <div class="card">
+          <div class="card-title">
+            <span class="card-icon">🌡️</span>
+            <span id="temperaturesTitle">Temperatures</span>
+          </div>
+          <div class="temp-grid">
+            <div class="temp-item">
+              <div class="temp-label">🔥 <span id="nozzleLabel">Nozzle</span></div>
+              <div class="temp-value" id="nozzleTemp">--°C</div>
+              <div class="temp-target" id="nozzleTarget">
+                <span id="targetLabel">Target</span>: --°C
+              </div>
+            </div>
+            <div class="temp-item">
+              <div class="temp-label">🛏️ <span id="bedLabel">Bed</span></div>
+              <div class="temp-value" id="bedTemp">--°C</div>
+              <div class="temp-target" id="bedTarget">
+                <span id="targetLabel2">Target</span>: --°C
+              </div>
+            </div>
+            <div class="temp-item">
+              <div class="temp-label">📦 <span id="chamberLabel">Chamber</span></div>
+              <div class="temp-value" id="chamberTemp">--°C</div>
+              <div class="temp-target" id="ambientLabel">Ambient</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- HMS Errors Section -->
+        <div class="hms-errors-container" id="hmsErrorsContainer" style="display: none">
+          <div class="hms-errors-header">
+            <span class="card-icon">⚠️</span>
+            <span class="hms-errors-title">HMS Errors</span>
+          </div>
+          <div id="hmsErrorsContent">
+            <div class="hms-errors-loading">
+              <div class="hms-errors-loading-spinner"></div>
+              <div>Loading HMS status...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Camera Stream (if available) -->
+        <div class="camera-container" id="cameraContainer" style="display: none">
+          <div class="camera-header">
+            <span class="card-icon">📹</span>
+            <span class="camera-title">Live Camera</span>
+            <div class="camera-controls">
+              <button id="ledOnBtn" class="led-btn led-on" title="Turn LED On">💡</button>
+              <button id="ledOffBtn" class="led-btn led-off" title="Turn LED Off">🔅</button>
+              <button id="screenshotBtn" class="led-btn screenshot-btn" title="Save Screenshot">
+                📸
+              </button>
+            </div>
+          </div>
+          <div id="cameraContent">
+            <div class="camera-loading">
+              <div class="camera-loading-spinner"></div>
+              <div>Loading camera stream...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Printer Info -->
+        <div class="card">
+          <div class="card-title">
+            <span class="card-icon">ℹ️</span>
+            <span>Printer Information</span>
+          </div>
+          <div>
+            <div class="info-item">
+              <span class="info-label"><span id="ipAddressLabel">IP Address</span>:</span>
+              <span class="info-value" id="printerIP">--</span>
+            </div>
+            <div class="info-item">
+              <span class="info-label"><span id="serialNumberLabel">Serial Number</span>:</span>
+              <div style="display: flex; gap: 8px; align-items: center; flex: 1">
+                <span class="info-value masked-value" id="serialNumber" data-masked="true">--</span>
+                <button
+                  type="button"
+                  class="toggle-visibility-btn"
+                  onclick="toggleSerialNumberVisibility()"
+                  title="Show/Hide"
+                >
+                  👁️
+                </button>
+              </div>
+            </div>
+            <div class="info-item">
+              <span class="info-label"><span id="connectionLabel">Connection</span>:</span>
+              <span class="info-value">MQTT</span>
+            </div>
+            <div class="info-item">
+              <span class="info-label"><span id="cameraLabel">Camera</span>:</span>
+              <span class="info-value" id="cameraStatus">--</span>
+            </div>
+            <div class="info-item">
+              <span class="info-label"><span id="lastUpdateLabel">Last Update</span>:</span>
+              <span class="info-value" id="lastUpdate">--</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="last-update">
+        <span id="realTimeDataInfo"
+          >💡 Этот интерфейс отображает данные в реальном времени с вашего принтера Bambu Lab через
+          MQTT</span
+        >
+      </div>
+    </div>
+
+    <script>
+      // Bambu interface script executed
+
+      // Error handlers (minimal logging for production)
+
+      let printerId = null;
+
+      // Local translations for Bambu Lab interface
+      const BAMBU_TRANSLATIONS = {
+        ru: {
+          status: 'Статус',
+          printer_control: 'Управление принтером',
+          pause: 'Пауза',
+          resume: 'Продолжить',
+          stop: 'Стоп',
+          print_speed: 'Скорость печати',
+          current_speed: 'Текущая скорость',
+          speed_silent: 'Тихий',
+          speed_normal: 'Обычный',
+          speed_sport: 'Спорт',
+          speed_ludicrous: 'Безумный',
+          temperature_control: 'Управление температурой',
+          nozzle_temperature: 'Температура сопла',
+          bed_temperature: 'Температура стола',
+          set_temperature: 'Установить температуру',
+          fan_control: 'Управление вентиляторами',
+          chamber_fan: 'Камера',
+          aux_fan: 'Вспомогательный',
+          cooling_fan: 'Охлаждение',
+          file_upload: 'Загрузка файлов',
+          select_file: 'Выбрать файл',
+          upload_file: 'Загрузить файл',
+          start_print: 'Начать печать',
+          supported_formats: 'Поддерживаемые форматы',
+          supported_formats_details: 'Поддерживаемые форматы: .gcode (Макс: 100МБ)',
+          print_progress: 'Прогресс печати',
+          print_details: 'Детали печати',
+          temperatures: 'Температуры',
+          remaining_time: 'Время до завершения',
+          current_layer: 'Текущий слой',
+          print_speed_label: 'Скорость печати',
+          no_file: 'Нет файла',
+          no_file_selected: 'Нет файла',
+          target: 'Цель',
+          ambient: 'Окружающая',
+          ip_address: 'IP адрес',
+          serial_number: 'Серийный номер',
+          connection: 'Подключение',
+          camera: 'Камера',
+          last_update: 'Последнее обновление',
+          live_camera: 'Живая камера',
+          camera_image_not_available: 'Изображение камеры недоступно',
+          nozzle: 'Сопло',
+          bed: 'Стол',
+          chamber: 'Камера',
+          unknown: 'Неизвестно',
+          not_available: 'Недоступно',
+          available: 'Доступно',
+          offline: 'ОФЛАЙН',
+          connection_error: 'Ошибка подключения',
+          connection_error_desc: 'Не удается подключиться к принтеру. Проверьте:',
+          check_ip: 'IP адрес принтера правильный',
+          check_network: 'Компьютер и принтер в одной сети',
+          check_lan_mode: 'Принтер в режиме "Только LAN"',
+          real_time_data_info:
+            '💡 Этот интерфейс отображает данные в реальном времени с вашего принтера Bambu Lab через MQTT',
+        },
+        en: {
+          status: 'Status',
+          printer_control: 'Printer Control',
+          pause: 'Pause',
+          resume: 'Resume',
+          stop: 'Stop',
+          print_speed: 'Print Speed',
+          current_speed: 'Current Speed',
+          speed_silent: 'Silent',
+          speed_normal: 'Normal',
+          speed_sport: 'Sport',
+          speed_ludicrous: 'Ludicrous',
+          temperature_control: 'Temperature Control',
+          nozzle_temperature: 'Nozzle Temperature',
+          bed_temperature: 'Bed Temperature',
+          set_temperature: 'Set Temperature',
+          fan_control: 'Fan Control',
+          chamber_fan: 'Chamber',
+          aux_fan: 'Auxiliary',
+          cooling_fan: 'Cooling',
+          file_upload: 'File Upload',
+          select_file: 'Select File',
+          upload_file: 'Upload File',
+          start_print: 'Start Print',
+          supported_formats: 'Supported Formats',
+          supported_formats_details: 'Supported formats: .gcode (Max: 100MB)',
+          print_progress: 'Print Progress',
+          print_details: 'Print Details',
+          temperatures: 'Temperatures',
+          remaining_time: 'Remaining Time',
+          current_layer: 'Current Layer',
+          print_speed_label: 'Print Speed',
+          no_file: 'No file',
+          no_file_selected: 'No file selected',
+          target: 'Target',
+          ambient: 'Ambient',
+          ip_address: 'IP Address',
+          serial_number: 'Serial Number',
+          connection: 'Connection',
+          camera: 'Camera',
+          last_update: 'Last Update',
+          live_camera: 'Live Camera',
+          camera_image_not_available: 'Camera image not available',
+          nozzle: 'Nozzle',
+          bed: 'Bed',
+          chamber: 'Chamber',
+          unknown: 'Unknown',
+          not_available: 'Not available',
+          available: 'Available',
+          offline: 'OFFLINE',
+          connection_error: 'Connection Error',
+          connection_error_desc: 'Unable to connect to printer. Please check:',
+          check_ip: 'Printer IP address is correct',
+          check_network: 'Computer and printer are on the same network',
+          check_lan_mode: 'Printer is in LAN Only Mode',
+          real_time_data_info:
+            '💡 This interface displays real-time data from your Bambu Lab printer via MQTT',
+        },
+      };
+
+      // Get translation using local system
+      function t(key) {
+        const lang = 'ru'; // Force Russian for Bambu Lab interface
+        if (BAMBU_TRANSLATIONS[lang] && BAMBU_TRANSLATIONS[lang][key]) {
+          return BAMBU_TRANSLATIONS[lang][key];
+        }
+        // Fallback to English
+        if (BAMBU_TRANSLATIONS.en && BAMBU_TRANSLATIONS.en[key]) {
+          return BAMBU_TRANSLATIONS.en[key];
+        }
+        return key;
+      }
+
+      // Initialize
+      window.addEventListener('DOMContentLoaded', () => {
+        setupPostMessage();
+        setupLedControls();
+        setupSpeedControls();
+        setupTemperatureControls();
+        setupFanControls();
+        setupScreenshotControl();
+        setupFileUploadControls();
+        updateInterfaceTranslations();
+
+        // Запрашиваем данные сразу при загрузке
+        setTimeout(() => {
+          // Requesting initial data
+          requestInitialData();
+        }, 100);
+
+        // Show interface after timeout even if no data received
+        setTimeout(() => {
+          const loadingContainer = document.getElementById('loadingContainer');
+          const contentContainer = document.getElementById('contentContainer');
+
+          if (loadingContainer && loadingContainer.style.display !== 'none') {
+            console.log('[Bambu Interface] Timeout reached, showing interface without data');
+            loadingContainer.style.display = 'none';
+            contentContainer.style.display = 'block';
+
+            // Show fallback data
+            showFallbackInterface();
+          }
+        }, 5000); // 5 second timeout
+      });
+
+      // Setting up load event listener
+
+      function showFallbackInterface() {
+        // Show interface with default/offline values
+        console.log('[Bambu Interface] Showing fallback interface');
+
+        // Update status to offline
+        const statusElement = document.getElementById('status');
+        if (statusElement) {
+          statusElement.textContent = t('offline') || 'OFFLINE';
+          statusElement.style.color = '#7ea8c8';
+        }
+
+        // Update printer info with default values
+        const ipAddressElement = document.getElementById('ipAddress');
+        if (ipAddressElement) {
+          ipAddressElement.textContent = t('unknown');
+        }
+
+        const serialNumberElement = document.getElementById('serialNumber');
+        if (serialNumberElement) {
+          serialNumberElement.textContent = t('unknown');
+        }
+
+        const connectionElement = document.getElementById('connection');
+        if (connectionElement) {
+          connectionElement.textContent = 'MQTT';
+        }
+
+        const cameraStatusElement = document.getElementById('cameraStatus');
+        if (cameraStatusElement) {
+          cameraStatusElement.textContent = t('not_available');
+          cameraStatusElement.style.color = '#7ea8c8';
+        }
+
+        const lastUpdateElement = document.getElementById('lastUpdate');
+        if (lastUpdateElement) {
+          lastUpdateElement.textContent = new Date().toLocaleTimeString();
+        }
+
+        // Hide camera section
+        const cameraContainer = document.getElementById('cameraContainer');
+        if (cameraContainer) {
+          cameraContainer.style.display = 'none';
+        }
+
+        // Show connection error message
+        const contentContainer = document.getElementById('contentContainer');
+        if (contentContainer && !document.getElementById('connectionErrorMessage')) {
+          const errorMessage = document.createElement('div');
+          errorMessage.id = 'connectionErrorMessage';
+          errorMessage.className = 'card';
+          errorMessage.style.background = 'rgba(220, 53, 69, 0.1)';
+          errorMessage.style.border = '2px solid rgba(220, 53, 69, 0.3)';
+          errorMessage.style.marginBottom = '20px';
+          errorMessage.innerHTML = `
+                    <div class="card-header">
+                        <span class="card-icon">⚠️</span>
+                        <span class="card-title">${t('connection_error') || 'Connection Error'}</span>
+                    </div>
+                    <div class="card-content">
+                        <p>${t('connection_error_desc') || 'Unable to connect to printer. Please check:'}</p>
+                        <ul style="margin: 10px 0; padding-left: 20px;">
+                            <li>${t('check_ip') || 'Printer IP address is correct'}</li>
+                            <li>${t('check_network') || 'Computer and printer are on the same network'}</li>
+                            <li>${t('check_lan_mode') || 'Printer is in LAN Only Mode'}</li>
+                        </ul>
+                    </div>
+                `;
+          contentContainer.insertBefore(errorMessage, contentContainer.firstChild);
+        }
+      }
+
+      function updateInterfaceTranslations() {
+        // Update main card titles
+        const statusTitle = document.getElementById('statusTitle');
+        if (statusTitle) statusTitle.textContent = t('status');
+
+        const printerControlTitle = document.getElementById('printerControlTitle');
+        if (printerControlTitle) printerControlTitle.textContent = t('printer_control');
+
+        const pauseText = document.getElementById('pauseText');
+        if (pauseText) pauseText.textContent = t('pause');
+
+        const resumeText = document.getElementById('resumeText');
+        if (resumeText) resumeText.textContent = t('resume');
+
+        const stopText = document.getElementById('stopText');
+        if (stopText) stopText.textContent = t('stop');
+
+        const printProgressTitle = document.getElementById('printProgressTitle');
+        if (printProgressTitle) printProgressTitle.textContent = t('print_progress');
+
+        const printDetailsTitle = document.getElementById('printDetailsTitle');
+        if (printDetailsTitle) printDetailsTitle.textContent = t('print_details');
+
+        const temperaturesTitle = document.getElementById('temperaturesTitle');
+        if (temperaturesTitle) temperaturesTitle.textContent = t('temperatures');
+
+        // Update info labels
+        const remainingTimeLabel = document.getElementById('remainingTimeLabel');
+        if (remainingTimeLabel) remainingTimeLabel.textContent = t('remaining_time');
+
+        const currentLayerLabel = document.getElementById('currentLayerLabel');
+        if (currentLayerLabel) currentLayerLabel.textContent = t('current_layer');
+
+        const printSpeedLabel = document.getElementById('printSpeedLabel');
+        if (printSpeedLabel) printSpeedLabel.textContent = t('print_speed_label');
+
+        const targetLabel = document.getElementById('targetLabel');
+        if (targetLabel) targetLabel.textContent = t('target');
+
+        const targetLabel2 = document.getElementById('targetLabel2');
+        if (targetLabel2) targetLabel2.textContent = t('target');
+
+        const ambientLabel = document.getElementById('ambientLabel');
+        if (ambientLabel) ambientLabel.textContent = t('ambient');
+
+        const ipAddressLabel = document.getElementById('ipAddressLabel');
+        if (ipAddressLabel) ipAddressLabel.textContent = t('ip_address');
+
+        const serialNumberLabel = document.getElementById('serialNumberLabel');
+        if (serialNumberLabel) serialNumberLabel.textContent = t('serial_number');
+
+        const connectionLabel = document.getElementById('connectionLabel');
+        if (connectionLabel) connectionLabel.textContent = t('connection');
+
+        const cameraLabel = document.getElementById('cameraLabel');
+        if (cameraLabel) cameraLabel.textContent = t('camera');
+
+        const lastUpdateLabel = document.getElementById('lastUpdateLabel');
+        if (lastUpdateLabel) lastUpdateLabel.textContent = t('last_update');
+
+        // Update HMS errors section
+        const hmsTitle = document.querySelector('.hms-errors-title');
+        if (hmsTitle) hmsTitle.textContent = t('hms_errors');
+
+        const hmsLoading = document.querySelector('.hms-errors-loading div:last-child');
+        if (hmsLoading) hmsLoading.textContent = t('loading_hms');
+
+        // Update print speed section
+        const speedCard = document.querySelector('.speed-controls')?.closest('.card');
+        const speedTitle = speedCard?.querySelector('.card-title span:last-child');
+        if (speedTitle && speedTitle.textContent.includes('Print Speed')) {
+          speedTitle.textContent = t('print_speed');
+        }
+
+        const currentSpeed = document.getElementById('currentSpeed');
+        if (currentSpeed) currentSpeed.textContent = t('current_speed');
+
+        // Update speed buttons
+        const speedButtons = document.querySelectorAll('.speed-btn span:last-child');
+        const speedTexts = [
+          t('speed_silent'),
+          t('speed_normal'),
+          t('speed_sport'),
+          t('speed_ludicrous'),
+        ];
+        speedButtons.forEach((btn, index) => {
+          if (speedTexts[index]) btn.textContent = speedTexts[index];
+        });
+
+        // Update temperature control
+        const tempCard = document.querySelector('.temp-controls')?.closest('.card');
+        const tempTitle = tempCard?.querySelector('.card-title span:last-child');
+        if (tempTitle && tempTitle.textContent.includes('Temperature Control')) {
+          tempTitle.textContent = t('temperature_control');
+        }
+
+        const nozzleLabel = document.querySelector('label[for="nozzleTemp"]');
+        if (nozzleLabel) nozzleLabel.textContent = t('nozzle_temperature');
+
+        const bedLabel = document.querySelector('label[for="bedTemp"]');
+        if (bedLabel) bedLabel.textContent = t('bed_temperature');
+
+        const tempButtons = document.querySelectorAll('.temp-btn');
+        tempButtons.forEach((btn) => {
+          if (btn.textContent === 'Set') btn.textContent = t('set_temperature');
+        });
+
+        // Update fan control
+        const fanCard = document.querySelector('.fan-controls')?.closest('.card');
+        const fanTitle = fanCard?.querySelector('.card-title span:last-child');
+        if (fanTitle && fanTitle.textContent.includes('Fan Control')) {
+          fanTitle.textContent = t('fan_control');
+        }
+
+        const fanLabels = document.querySelectorAll('.fan-control-group label');
+        const fanTexts = [t('chamber_fan'), t('aux_fan'), t('cooling_fan')];
+        fanLabels.forEach((label, index) => {
+          if (fanTexts[index]) label.textContent = fanTexts[index];
+        });
+
+        // Update camera section
+        const cameraTitle = document.querySelector('.camera-title');
+        if (cameraTitle) cameraTitle.textContent = t('live_camera');
+
+        const ledButtons = document.querySelectorAll('.led-btn');
+        ledButtons.forEach((btn) => {
+          if (btn.title === 'Turn LED On') btn.title = t('turn_led_on');
+          if (btn.title === 'Turn LED Off') btn.title = t('turn_led_off');
+          if (btn.title === 'Save Screenshot') btn.title = t('save_screenshot');
+        });
+
+        const cameraLoading = document.querySelector('.camera-loading div:last-child');
+        if (cameraLoading) cameraLoading.textContent = t('loading_camera');
+
+        // Update file upload section
+        const fileUploadCard = document.querySelector('.file-upload-controls')?.closest('.card');
+        const fileUploadTitle = fileUploadCard?.querySelector('.card-title span:last-child');
+        if (fileUploadTitle && fileUploadTitle.textContent.includes('File Upload')) {
+          fileUploadTitle.textContent = t('file_upload');
+        }
+
+        const selectFileBtn = document.getElementById('selectFileBtn');
+        if (selectFileBtn) selectFileBtn.textContent = t('select_file');
+
+        const uploadFileBtn = document.getElementById('uploadFileBtn');
+        if (uploadFileBtn) uploadFileBtn.textContent = t('upload_file');
+
+        const startPrintBtn = document.getElementById('startPrintBtn');
+        if (startPrintBtn) startPrintBtn.textContent = t('start_print');
+
+        const fileInfo = document.getElementById('fileInfo');
+        if (fileInfo) fileInfo.textContent = t('supported_formats_details');
+
+        const selectedFileName = document.getElementById('selectedFileName');
+        if (selectedFileName && selectedFileName.textContent === 'Нет файла') {
+          selectedFileName.textContent = t('no_file_selected');
+        }
+
+        // Update real-time data info
+        const realTimeDataInfo = document.getElementById('realTimeDataInfo');
+        if (realTimeDataInfo) realTimeDataInfo.textContent = t('real_time_data_info');
+      }
+
+      function setupPostMessage() {
+        // Setting up postMessage listener
+        // Listen for messages from parent window
+        window.addEventListener('message', (event) => {
+          // Received postMessage
+
+          if (event.data.type === 'set-printer-id') {
+            printerId = event.data.printerId;
+            // Printer ID set
+            requestInitialData();
+          } else if (event.data.type === 'bambu-data-update') {
+            // Received data update
+            updateInterface(event.data.data);
+          } else if (event.data.type === 'camera-update') {
+            // Received camera update
+            updateCameraImage(event.data.imageDataUrl);
+          } else {
+            // Unknown message type
+          }
+        });
+        // Message listener attached
+      }
+
+      function setupLedControls() {
+        // Setting up LED control buttons
+        const ledOnBtn = document.getElementById('ledOnBtn');
+        const ledOffBtn = document.getElementById('ledOffBtn');
+
+        if (ledOnBtn) {
+          ledOnBtn.addEventListener('click', () => {
+            console.log('[LED] Turning LED ON');
+            window.parent.postMessage(
+              {
+                type: 'bambu-control',
+                printerId: printerId,
+                action: 'led_on',
+              },
+              '*',
+            );
+          });
+        }
+
+        if (ledOffBtn) {
+          ledOffBtn.addEventListener('click', () => {
+            console.log('[LED] Turning LED OFF');
+            window.parent.postMessage(
+              {
+                type: 'bambu-control',
+                printerId: printerId,
+                action: 'led_off',
+              },
+              '*',
+            );
+          });
+        }
+      }
+
+      function setupSpeedControls() {
+        // Setting up speed control buttons
+        const speedButtons = document.querySelectorAll('.speed-btn');
+
+        speedButtons.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const speed = parseInt(btn.dataset.speed);
+            console.log('[SPEED] Setting speed to:', speed);
+
+            // Update active button
+            speedButtons.forEach((b) => b.classList.remove('active'));
+            btn.classList.add('active');
+
+            // Send command
+            window.parent.postMessage(
+              {
+                type: 'bambu-control',
+                printerId: printerId,
+                action: `speed_${speed}`,
+              },
+              '*',
+            );
+          });
+        });
+      }
+
+      function setupTemperatureControls() {
+        // Setting up temperature control buttons
+        const setNozzleBtn = document.getElementById('setNozzleTemp');
+        const setBedBtn = document.getElementById('setBedTemp');
+
+        if (setNozzleBtn) {
+          setNozzleBtn.addEventListener('click', () => {
+            const temp = parseInt(document.getElementById('nozzleTemp').value);
+            if (temp >= 0 && temp <= 300) {
+              console.log('[TEMP] Setting nozzle temperature to:', temp);
+              window.parent.postMessage(
+                {
+                  type: 'bambu-control',
+                  printerId: printerId,
+                  action: 'set_nozzle_temp',
+                  temperature: temp,
+                },
+                '*',
+              );
+            } else {
+              alert('Nozzle temperature must be between 0 and 300°C');
+            }
+          });
+        }
+
+        if (setBedBtn) {
+          setBedBtn.addEventListener('click', () => {
+            const temp = parseInt(document.getElementById('bedTemp').value);
+            if (temp >= 0 && temp <= 120) {
+              console.log('[TEMP] Setting bed temperature to:', temp);
+              window.parent.postMessage(
+                {
+                  type: 'bambu-control',
+                  printerId: printerId,
+                  action: 'set_bed_temp',
+                  temperature: temp,
+                },
+                '*',
+              );
+            } else {
+              alert('Bed temperature must be between 0 and 120°C');
+            }
+          });
+        }
+      }
+
+      function setupFanControls() {
+        // Setting up fan control sliders and buttons
+        const fanControls = [
+          { id: 'chamberFan', valueId: 'chamberFanValue', btnId: 'setChamberFan', type: 'chamber' },
+          { id: 'auxFan', valueId: 'auxFanValue', btnId: 'setAuxFan', type: 'aux' },
+          { id: 'coolingFan', valueId: 'coolingFanValue', btnId: 'setCoolingFan', type: 'cooling' },
+        ];
+
+        fanControls.forEach((control) => {
+          const slider = document.getElementById(control.id);
+          const valueDisplay = document.getElementById(control.valueId);
+          const button = document.getElementById(control.btnId);
+
+          if (slider && valueDisplay) {
+            // Update value display when slider changes
+            slider.addEventListener('input', () => {
+              valueDisplay.textContent = slider.value + '%';
+            });
+          }
+
+          if (button) {
+            button.addEventListener('click', () => {
+              const speed = parseInt(slider.value);
+              console.log(`[FAN] Setting ${control.type} fan speed to:`, speed);
+              window.parent.postMessage(
+                {
+                  type: 'bambu-control',
+                  printerId: printerId,
+                  action: 'set_fan_speed',
+                  fanType: control.type,
+                  speed: speed,
+                },
+                '*',
+              );
+            });
+          }
+        });
+      }
+
+      function setupScreenshotControl() {
+        // Setting up screenshot button
+        const screenshotBtn = document.getElementById('screenshotBtn');
+
+        if (screenshotBtn) {
+          screenshotBtn.addEventListener('click', () => {
+            console.log('[SCREENSHOT] Taking screenshot...');
+
+            // Get current camera image
+            const cameraImg = document.querySelector('#cameraContent img');
+            if (cameraImg && cameraImg.src) {
+              // Create download link
+              const link = document.createElement('a');
+              link.download = `bambu-screenshot-${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`;
+              link.href = cameraImg.src;
+              link.click();
+
+              console.log('[SCREENSHOT] Screenshot saved');
+            } else {
+              console.log('[SCREENSHOT] No camera image available');
+              alert('No camera image available to save');
+            }
+          });
+        }
+      }
+
+      function setupFileUploadControls() {
+        // Setting up file upload controls
+        const fileInput = document.getElementById('fileInput');
+        const selectFileBtn = document.getElementById('selectFileBtn');
+        const uploadFileBtn = document.getElementById('uploadFileBtn');
+        const startPrintBtn = document.getElementById('startPrintBtn');
+        const selectedFileName = document.getElementById('selectedFileName');
+        const uploadStatus = document.getElementById('uploadStatus');
+        const uploadProgressText = document.querySelector('.upload-progress-text');
+
+        let selectedFile = null;
+
+        // File selection
+        if (selectFileBtn && fileInput) {
+          selectFileBtn.addEventListener('click', () => {
+            fileInput.click();
+          });
+
+          fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+              // Check file size (100MB limit)
+              if (file.size > 100 * 1024 * 1024) {
+                alert(t('file_size_limit'));
+                return;
+              }
+
+              // Check file extension
+              const allowedExtensions = ['.gcode', '.3mf'];
+              const fileExtension = '.' + file.name.split('.').pop().toLowerCase();
+              if (!allowedExtensions.includes(fileExtension)) {
+                alert(t('supported_formats'));
+                return;
+              }
+
+              selectedFile = file;
+              selectedFileName.textContent = file.name;
+              uploadFileBtn.disabled = false;
+              startPrintBtn.disabled = true;
+
+              console.log('[FILE UPLOAD] File selected:', file.name, 'Size:', file.size);
+            }
+          });
+        }
+
+        // File upload
+        if (uploadFileBtn) {
+          uploadFileBtn.addEventListener('click', async () => {
+            if (!selectedFile) return;
+
+            console.log('[FILE UPLOAD] Starting upload...');
+            uploadStatus.style.display = 'block';
+            uploadProgressText.textContent = t('uploading_file');
+            uploadFileBtn.disabled = true;
+
+            try {
+              // Send upload request to main process
+              const result = await window.electronAPI.sendMessage(
+                'bambu-upload-file',
+                printerId,
+                selectedFile,
+              );
+
+              if (result.success) {
+                console.log('[FILE UPLOAD] ✅ Upload successful');
+                uploadProgressText.textContent = t('upload_success');
+                startPrintBtn.disabled = false;
+
+                // Hide status after 3 seconds
+                setTimeout(() => {
+                  uploadStatus.style.display = 'none';
+                }, 3000);
+              } else {
+                console.error('[FILE UPLOAD] ❌ Upload failed:', result.error);
+                uploadProgressText.textContent = t('upload_error');
+                uploadFileBtn.disabled = false;
+              }
+            } catch (error) {
+              console.error('[FILE UPLOAD] ❌ Upload error:', error);
+              uploadProgressText.textContent = t('upload_error');
+              uploadFileBtn.disabled = false;
+            }
+          });
+        }
+
+        // Start print
+        if (startPrintBtn) {
+          startPrintBtn.addEventListener('click', async () => {
+            if (!selectedFile) return;
+
+            console.log('[FILE PRINT] Starting print...');
+            uploadStatus.style.display = 'block';
+            uploadProgressText.textContent = t('printing_file');
+            startPrintBtn.disabled = true;
+
+            try {
+              // Send print request to main process
+              const result = await window.electronAPI.sendMessage(
+                'bambu-start-print',
+                printerId,
+                selectedFile.name,
+              );
+
+              if (result.success) {
+                console.log('[FILE PRINT] ✅ Print started');
+                uploadProgressText.textContent = t('print_started');
+
+                // Hide status after 3 seconds
+                setTimeout(() => {
+                  uploadStatus.style.display = 'none';
+                }, 3000);
+              } else {
+                console.error('[FILE PRINT] ❌ Print failed:', result.error);
+                uploadProgressText.textContent = t('print_error');
+                startPrintBtn.disabled = false;
+              }
+            } catch (error) {
+              console.error('[FILE PRINT] ❌ Print error:', error);
+              uploadProgressText.textContent = t('print_error');
+              startPrintBtn.disabled = false;
+            }
+          });
+        }
+      }
+
+      function requestInitialData() {
+        if (printerId) {
+          // Requesting initial data
+          // Отправляем запрос в parent window через postMessage
+          window.parent.postMessage(
+            {
+              type: 'request-bambu-data',
+              printerId: printerId,
+            },
+            '*',
+          );
+
+          // Также запрашиваем данные несколько раз с интервалом для надежности
+          setTimeout(() => {
+            window.parent.postMessage(
+              {
+                type: 'request-bambu-data',
+                printerId: printerId,
+              },
+              '*',
+            );
+          }, 500);
+
+          setTimeout(() => {
+            window.parent.postMessage(
+              {
+                type: 'request-bambu-data',
+                printerId: printerId,
+              },
+              '*',
+            );
+          }, 1000);
+        }
+      }
+
+      function updateInterface(data) {
+        // Updating interface with data
+        if (!data) {
+          // No data provided
+          return;
+        }
+
+        // Hide loading, show content
+        document.getElementById('loadingContainer').style.display = 'none';
+        document.getElementById('contentContainer').style.display = 'block';
+        // Interface content displayed
+
+        // Hide elements for unsupported models (A1, X1 series)
+        if (data.isBambuJsSupported === false) {
+          console.log('[INTERFACE] Hiding elements for unsupported model');
+
+          // Hide LED controls
+          const ledControls = document.querySelector('.led-controls');
+          if (ledControls) ledControls.style.display = 'none';
+
+          // Hide print speed controls
+          const speedControls = document.querySelector('.speed-controls');
+          if (speedControls) speedControls.style.display = 'none';
+
+          // Hide temperature controls
+          const tempControls = document.querySelector('.temp-controls');
+          if (tempControls) tempControls.style.display = 'none';
+
+          // Hide fan controls
+          const fanControls = document.querySelector('.fan-controls');
+          if (fanControls) fanControls.style.display = 'none';
+
+          // Hide file upload
+          const fileUploadControls = document.querySelector('.file-upload-controls');
+          if (fileUploadControls) {
+            const fileUploadCard = fileUploadControls.closest('.card');
+            if (fileUploadCard) fileUploadCard.style.display = 'none';
+          }
+
+          // Show unsupported model message
+          const unsupportedMessage = document.getElementById('unsupportedModelMessage');
+          if (!unsupportedMessage) {
+            const contentContainer = document.getElementById('contentContainer');
+            const message = document.createElement('div');
+            message.id = 'unsupportedModelMessage';
+            message.className = 'card';
+            message.style.background = 'rgba(255, 193, 7, 0.1)';
+            message.style.border = '2px solid rgba(255, 193, 7, 0.3)';
+            message.innerHTML = `
+                        <div class="card-title">
+                            <span class="card-icon">⚠️</span>
+                            <span>${t('unsupported_model')}</span>
+                        </div>
+                        <div style="padding: 15px; color: #ffc107;">
+                            <p>${t('unsupported_model_desc')}</p>
+                            <p>${t('unsupported_model_features')}</p>
+                        </div>
+                    `;
+            contentContainer.insertBefore(message, contentContainer.firstChild);
+          }
+        } else {
+          // Show all elements for supported models
+          const ledControls = document.querySelector('.led-controls');
+          if (ledControls) ledControls.style.display = 'flex';
+
+          const speedControls = document.querySelector('.speed-controls');
+          if (speedControls) speedControls.style.display = 'flex';
+
+          const tempControls = document.querySelector('.temp-controls');
+          if (tempControls) tempControls.style.display = 'flex';
+
+          const fanControls = document.querySelector('.fan-controls');
+          if (fanControls) fanControls.style.display = 'flex';
+
+          const fileUploadControls = document.querySelector('.file-upload-controls');
+          if (fileUploadControls) {
+            const fileUploadCard = fileUploadControls.closest('.card');
+            if (fileUploadCard) fileUploadCard.style.display = 'block';
+          }
+
+          // Hide unsupported model message if exists
+          const unsupportedMessage = document.getElementById('unsupportedModelMessage');
+          if (unsupportedMessage) unsupportedMessage.remove();
+        }
+
+        // Update camera
+        updateCamera(data);
+
+        // Update HMS errors
+        updateHmsErrors(data);
+
+        // Update print speed
+        updatePrintSpeed(data);
+
+        // Update fan states
+        updateFanStates(data);
+
+        // Printer name и connection status удалены (были в header)
+
+        // Update status badge
+        updateStatusBadge(data.status);
+
+        // Update progress
+        const progress = data.progress || 0;
+        document.getElementById('progressBar').style.width = progress + '%';
+        document.getElementById('progressText').textContent = progress + '%';
+
+        // Update file name
+        const fileName = data.fileName || t('no_file');
+        document.getElementById('fileName').textContent = fileName;
+
+        // Update print details
+        if (data.print) {
+          // Remaining time
+          if (data.print.remaining_time !== undefined && data.print.remaining_time > 0) {
+            const hours = Math.floor(data.print.remaining_time / 60);
+            const minutes = data.print.remaining_time % 60;
+            document.getElementById('remainingTime').textContent =
+              hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+          } else {
+            document.getElementById('remainingTime').textContent = '--';
+          }
+
+          // Layer info
+          if (data.print.layer_num !== undefined && data.print.total_layer_num !== undefined) {
+            document.getElementById('layerInfo').textContent =
+              `${data.print.layer_num} / ${data.print.total_layer_num}`;
+          } else {
+            document.getElementById('layerInfo').textContent = '--';
+          }
+
+          // Print speed
+          if (data.print.speed_magnitude !== undefined) {
+            document.getElementById('printSpeed').textContent = `${data.print.speed_magnitude}%`;
+          } else {
+            document.getElementById('printSpeed').textContent = '--';
+          }
+        }
+
+        // Update AMS status
+        if (data.ams && data.ams.ams && data.ams.ams.length > 0) {
+          const amsStatusItem = document.getElementById('amsStatusItem');
+          amsStatusItem.style.display = 'flex';
+
+          const amsCount = data.ams.ams.length;
+          const currentTray = data.ams.tray_now || '--';
+          document.getElementById('amsStatus').textContent =
+            `${amsCount} unit(s), Active: Tray ${currentTray}`;
+        } else {
+          document.getElementById('amsStatusItem').style.display = 'none';
+        }
+
+        // Update temperatures
+        if (data.temps) {
+          document.getElementById('nozzleTemp').textContent =
+            Math.round(data.temps.nozzle || 0) + '°C';
+          document.getElementById('nozzleTarget').textContent =
+            t('target') + ': ' + Math.round(data.temps.nozzle_target || 0) + '°C';
+
+          document.getElementById('bedTemp').textContent = Math.round(data.temps.bed || 0) + '°C';
+          document.getElementById('bedTarget').textContent =
+            t('target') + ': ' + Math.round(data.temps.bed_target || 0) + '°C';
+
+          // Отображаем temperature камеры только если она доступна на принтере
+          const chamberTempElement = document.getElementById('chamberTemp');
+          const chamberTempItem = chamberTempElement?.closest('.temp-item');
+          if (data.temps.chamber !== null && data.temps.chamber !== undefined) {
+            chamberTempElement.textContent = Math.round(data.temps.chamber) + '°C';
+            if (chamberTempItem) chamberTempItem.style.display = 'block';
+          } else {
+            if (chamberTempItem) chamberTempItem.style.display = 'none';
+          }
+        }
+
+        // Update printer info
+        if (data.ip) {
+          document.getElementById('printerIP').textContent = data.ip;
+        }
+        if (data.serialNumber) {
+          // Сохраняем реальный серийный номер
+          realSerialNumber = data.serialNumber;
+          document.getElementById('serialNumber').textContent = data.serialNumber;
+        }
+
+        // Update camera status
+        const cameraStatus = document.getElementById('cameraStatus');
+        if (cameraStatus) {
+          if (data.hasCamera) {
+            cameraStatus.textContent = t('available') || 'Available';
+            cameraStatus.style.color = '#5dff8f';
+          } else {
+            cameraStatus.textContent = t('not_available');
+            cameraStatus.style.color = '#7ea8c8';
+          }
+        }
+
+        // Update last update time
+        const now = new Date();
+        document.getElementById('lastUpdate').textContent = now.toLocaleTimeString();
+
+        // Update control buttons state
+        updateControlButtons(data.status);
+      }
+
+      let cameraStarted = false;
+
+      function updateHmsErrors(data) {
+        // HMS errors update called
+        const hmsErrorsContainer = document.getElementById('hmsErrorsContainer');
+        const hmsErrorsContent = document.getElementById('hmsErrorsContent');
+
+        if (!data.hmsErrors || data.hmsErrors.length === 0) {
+          // No HMS errors, hiding container
+          hmsErrorsContainer.style.display = 'none';
+          return;
+        }
+
+        // HMS errors available, showing container
+        hmsErrorsContainer.style.display = 'block';
+
+        // Clear previous content
+        hmsErrorsContent.innerHTML = '';
+
+        // Display each error
+        data.hmsErrors.forEach((error) => {
+          const errorElement = document.createElement('div');
+          errorElement.className = `hms-error-item ${error.info.severity}-severity`;
+
+          // Get translated text using global translation system
+          const title = t(error.info.title);
+          const description = t(error.info.description);
+          const solution = t(error.info.solution);
+
+          errorElement.innerHTML = `
+                    <div class="hms-error-title">${title}</div>
+                    <div class="hms-error-description">${description}</div>
+                    <div class="hms-error-solution">💡 ${solution}</div>
+                    <div class="hms-error-code">Code: ${error.code}</div>
+                `;
+
+          hmsErrorsContent.appendChild(errorElement);
+        });
+      }
+
+      function updatePrintSpeed(data) {
+        // Update current speed display
+        const currentSpeedElement = document.getElementById('currentSpeed');
+        if (currentSpeedElement && data.printSpeed) {
+          const speedNames = {
+            1: t('speed_silent'),
+            2: t('speed_normal'),
+            3: t('speed_sport'),
+            4: t('speed_ludicrous'),
+          };
+          currentSpeedElement.textContent = `${speedNames[data.printSpeed]} (${data.printSpeed})`;
+        }
+
+        // Update active speed button
+        const speedButtons = document.querySelectorAll('.speed-btn');
+        speedButtons.forEach((btn) => {
+          btn.classList.remove('active');
+          if (parseInt(btn.dataset.speed) === data.printSpeed) {
+            btn.classList.add('active');
+          }
+        });
+      }
+
+      function updateFanStates(data) {
+        // Update fan sliders with current values
+        if (data.fanStates) {
+          const fanControls = [
+            { id: 'chamberFan', valueId: 'chamberFanValue', state: data.fanStates.chamber },
+            { id: 'auxFan', valueId: 'auxFanValue', state: data.fanStates.aux },
+            { id: 'coolingFan', valueId: 'coolingFanValue', state: data.fanStates.cooling },
+          ];
+
+          fanControls.forEach((control) => {
+            const slider = document.getElementById(control.id);
+            const valueDisplay = document.getElementById(control.valueId);
+
+            if (slider && valueDisplay) {
+              slider.value = control.state;
+              valueDisplay.textContent = control.state + '%';
+            }
+          });
+        }
+      }
+
+      function updateCamera(data) {
+        // Camera update called
+        // Checking camera availability
+
+        const cameraContainer = document.getElementById('cameraContainer');
+
+        if (!data.hasCamera) {
+          // Camera not available
+          cameraContainer.style.display = 'none';
+          return;
+        }
+
+        // Camera available, showing container
+        cameraContainer.style.display = 'block';
+
+        // Запускаем загрузку камеры (один раз)
+        if (!cameraStarted && printerId) {
+          cameraStarted = true;
+          // Requesting camera start
+          window.parent.postMessage(
+            {
+              type: 'start-camera',
+              printerId: printerId,
+            },
+            '*',
+          );
+        }
+
+        // Изображения будут загружаться через main процесс (FTP) и приходить через postMessage
+        // Waiting for camera updates
+      }
+
+      function updateCameraImage(imageDataUrl) {
+        // Camera image update called
+
+        const cameraContent = document.getElementById('cameraContent');
+
+        if (!imageDataUrl) {
+          // No image data provided
+          showCameraError(t('camera_image_not_available'));
+          return;
+        }
+
+        // Проверяем, есть ли уже img элемент
+        let img = cameraContent.querySelector('.camera-stream');
+
+        if (!img) {
+          // Создаем новый img элемент
+          img = document.createElement('img');
+          img.className = 'camera-stream';
+          img.alt = 'Camera Stream';
+          cameraContent.innerHTML = '';
+          cameraContent.appendChild(img);
+          console.log('[CAMERA] Created new img element');
+        }
+
+        // Обновляем src с base64 данными
+        img.src = imageDataUrl;
+        console.log('[CAMERA] Image updated (base64, size:', imageDataUrl.length, 'chars)');
+      }
+
+      function showCameraError(message) {
+        const cameraContent = document.getElementById('cameraContent');
+        cameraContent.innerHTML = `
+                <div class="camera-error">
+                    <div class="camera-error-icon">📹</div>
+                    <div class="camera-error-text">${message}</div>
+                    <div class="camera-error-details">
+                        ${t('camera_not_available')}
+                    </div>
+                </div>
+            `;
+      }
+
+      function updateStatusBadge(status) {
+        const badge = document.getElementById('statusBadge');
+        badge.className = 'status-badge status-' + (status || 'offline');
+
+        const statusMap = {
+          printing: 'PRINTING',
+          ready: 'READY',
+          paused: 'PAUSED',
+          error: 'ERROR',
+          complete: 'COMPLETE',
+          offline: 'OFFLINE',
+        };
+
+        badge.textContent = statusMap[status] || 'UNKNOWN';
+      }
+
+      // Control buttons functionality
+      function updateControlButtons(status) {
+        const pauseBtn = document.getElementById('pauseBtn');
+        const resumeBtn = document.getElementById('resumeBtn');
+        const stopBtn = document.getElementById('stopBtn');
+
+        // Reset all buttons
+        pauseBtn.disabled = true;
+        resumeBtn.disabled = true;
+        stopBtn.disabled = true;
+
+        // Enable buttons based on status
+        switch (status) {
+          case 'printing':
+            pauseBtn.disabled = false;
+            stopBtn.disabled = false;
+            break;
+          case 'paused':
+            resumeBtn.disabled = false;
+            stopBtn.disabled = false;
+            break;
+          case 'ready':
+            // No active print, no controls needed
+            break;
+          case 'error':
+            stopBtn.disabled = false;
+            break;
+        }
+      }
+
+      // Add event listeners for control buttons
+      function setupControlButtons() {
+        document.getElementById('pauseBtn').addEventListener('click', () => {
+          if (printerId) {
+            window.parent.postMessage(
+              {
+                type: 'bambu-control',
+                action: 'pause',
+                printerId: printerId,
+              },
+              '*',
+            );
+          }
+        });
+
+        document.getElementById('resumeBtn').addEventListener('click', () => {
+          if (printerId) {
+            window.parent.postMessage(
+              {
+                type: 'bambu-control',
+                action: 'resume',
+                printerId: printerId,
+              },
+              '*',
+            );
+          }
+        });
+
+        document.getElementById('stopBtn').addEventListener('click', () => {
+          if (printerId) {
+            window.parent.postMessage(
+              {
+                type: 'bambu-control',
+                action: 'stop',
+                printerId: printerId,
+              },
+              '*',
+            );
+          }
+        });
+      }
+
+      // Initialize control buttons when DOM is ready
+      document.addEventListener('DOMContentLoaded', setupControlButtons);
+
+      // Функция для переключения видимости серийного номера
+      let realSerialNumber = '--'; // Хранит реальный серийный номер
+
+      function toggleSerialNumberVisibility() {
+        const serialElement = document.getElementById('serialNumber');
+        const button = event.target.closest('.toggle-visibility-btn');
+
+        if (!serialElement || !button) return;
+
+        const isMasked = serialElement.getAttribute('data-masked') === 'true';
+
+        if (isMasked) {
+          // Показываем реальное значение
+          serialElement.setAttribute('data-masked', 'false');
+          button.textContent = '🙈';
+        } else {
+          // Скрываем значение
+          serialElement.setAttribute('data-masked', 'true');
+          button.textContent = '👁️';
+        }
+      }
+
+      // Request data updates periodically
+      setInterval(() => {
+        if (printerId) {
+          window.parent.postMessage(
+            {
+              type: 'request-bambu-data',
+              printerId: printerId,
+            },
+            '*',
+          );
+        }
+      }, 5000); // Every 5 seconds
+    </script>
+  </body>
+</html>

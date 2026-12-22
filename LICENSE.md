@@ -36,6 +36,7 @@
 - **Telegram:** @Tom_Tomich
 
 Коммерческая лицензия включает:
+
 - Право на использование в коммерческих проектах
 - Техническую поддержку
 - Консультации по внедрению
@@ -44,6 +45,7 @@
 ### Определение коммерческого использования
 
 **Коммерческим использованием** считается любое использование, при котором:
+
 - Извлекается финансовая выгода
 - ПО используется в рамках коммерческой деятельности организации
 - ПО является частью платных услуг или продуктов
@@ -56,6 +58,7 @@
 ### Нарушение лицензии
 
 При обнаружении использования ПО в коммерческих целях без приобретения коммерческой лицензии, автор оставляет за собой право:
+
 - Требовать прекращения использования ПО
 - Требовать выплаты компенсации за неправомерное использование
 - Обратиться в суд для защиты своих прав
@@ -105,6 +108,7 @@ To use the Software for **commercial purposes**, you must purchase a commercial 
 - **Telegram:** @Tom_Tomich
 
 Commercial license includes:
+
 - Right to use in commercial projects
 - Technical support
 - Implementation consulting
@@ -113,6 +117,7 @@ Commercial license includes:
 ### Definition of Commercial Use
 
 **Commercial use** is any use in which:
+
 - Financial benefit is derived
 - The Software is used as part of the organization's commercial activities
 - The Software is part of paid services or products
@@ -125,6 +130,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ### License Violation
 
 If the Software is found to be used for commercial purposes without purchasing a commercial license, the author reserves the right to:
+
 - Demand cessation of use of the Software
 - Demand compensation for unauthorized use
 - Go to court to protect their rights
@@ -133,4 +139,3 @@ If the Software is found to be used for commercial purposes without purchasing a
 
 **License version:** 1.0  
 **Effective date:** October 11, 2025
-

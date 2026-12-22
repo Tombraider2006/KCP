@@ -1,0 +1,12 @@
+node_modules/
+dist-electron/
+build/
+.git/
+.website/
+.archive/
+.temp_artifacts/
+*.asar
+*.exe
+*.dmg
+*.AppImage
+

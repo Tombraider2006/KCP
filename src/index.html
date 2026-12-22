@@ -1,0 +1,2650 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' 'unsafe-inline' data: https: http:; script-src 'self' 'unsafe-inline' 'unsafe-eval';"
+    />
+    <title>Tom Tomich's 3D Printer Control Panel</title>
+    <link rel="stylesheet" href="styles.css" />
+
+    <!-- ============================================================================
+    TABLE OF CONTENTS - Main Application UI (Electron Renderer Process)
+    ============================================================================
+    
+    DOMAIN 1: HTML STRUCTURE & HEADER (Lines 136-209)
+      1.1 Application Header (137-181)
+          - Title and version display (140-142)
+          - Printer status counters (143-153)
+          - Control buttons: Manage, Test, Telegram, Smart Plugs, Analytics, Web Server, Licensing (155-166)
+          - Polling interval selector (167-179)
+      1.2 Main Content (183-198)
+          - Printer Status section (184-187)
+          - Event Log section (189-197)
+      1.3 Footer (201-207)
+    
+    DOMAIN 2: PRINTER MANAGEMENT MODALS (Lines 210-469)
+      2.1 Add Printer Modal (210-279)
+          - Printer type selection (Klipper/Bambu Lab) (218-223)
+          - Klipper fields: Web interface port (235-240)
+          - Bambu Lab fields: Access Code, Serial Number, Dev Mode (243-271)
+      2.2 Edit Printer Modal (281-469)
+          - Printer type selection (291-296)
+          - Klipper fields: Moonraker port, Web interface port (307-315)
+          - Klipper Authorization section (317-376)
+          - Bambu Lab fields: Access Code, Serial Number, Dev Mode (378-469)
+    
+    DOMAIN 3: NOTIFICATIONS & SETTINGS MODALS (Lines 470-662)
+      3.1 Telegram Settings Modal (470-518)
+          - Bot token configuration
+          - Chat ID settings
+          - Notification preferences
+      3.2 Analytics Modal (520-575)
+          - Analytics tabs and controls
+      3.3 Inefficiency Comment Modal (577-623)
+          - Gap/Pause reason input
+      3.4 Clear Analytics Confirmation Modal (625-662)
+      3.5 Bambu Lab Info Modal (664-687)
+    
+    DOMAIN 4: NETWORK & SCANNING MODALS (Lines 688-818)
+      4.1 Network Scan Modal (688-787)
+          - Quick/Full scan options
+          - Results display
+          - Add to list functionality
+      4.2 Bambu Lab Warning Modal (789-818)
+    
+    DOMAIN 5: UTILITY MODALS (Lines 819-887)
+      5.1 Audio Element (819-824)
+      5.2 Temperature Sensors Selection Modal (826-848)
+          - Smart sensor detection
+          - Custom sensor configuration
+      5.3 Telegram Help Modal (850-869)
+      5.4 Bambu Lab Help Modal (871-887)
+    
+    DOMAIN 6: WEB SERVER MODAL (Lines 888-965)
+      6.1 Configuration (888-964)
+          - Server controls
+          - Network interfaces display
+          - Start/Stop functionality
+          - What is this? information section
+    
+    DOMAIN 7: SMART PLUGS INTEGRATION MODAL (Lines 966-1130)
+      7.1 Connection Type Selection (974-1006)
+          - Tuya Cloud API card (981-992)
+          - Home Assistant card (994-1005)
+      7.2 Tuya Cloud Configuration (1009-1063)
+          - Preparation steps
+          - Region selection
+          - Access ID and Secret
+          - Test and save
+      7.3 Home Assistant Configuration (1065-1110)
+          - Preparation steps
+          - Base URL configuration
+          - Long-lived token
+          - Test and save
+    
+    DOMAIN 8: AUTHORIZATION MODALS (Lines 1131-1215)
+      8.1 Klipper Authorization Modal (1131-1175)
+          - Username/password configuration
+          - Secure storage information
+      8.2 Update Available Modal (1177-1215)
+          - Update notification
+          - Download link
+    
+    DOMAIN 9: POWER & CONFIRMATION MODALS (Lines 1216-1413)
+      9.1 Power Off Confirmation Modal (1216-1244)
+          - Shutdown confirmation
+      9.2 Licensing Modal (1246-1413)
+          - License tabs: Plans | Activation
+          - Free/Trial/Standard/Professional plans
+          - Activate license section
+          - Upgrade/Prolong options
+          - Days remaining display
+    
+    DOMAIN 10: BATCH OPERATIONS MODALS (Lines 1414-1619)
+      10.1 Mass Print Modal (1414-1500)
+          - File selection
+          - Printer selection
+          - Batch print controls
+      10.2 Contact Method Modal (1502-1560)
+          - Telegram or Email selection
+          - Plan selection
+      10.3 Email Request Modal (1562-1619)
+          - Email composition
+          - Copy to clipboard
+    
+    DOMAIN 11: SCRIPTS & EXTERNAL DEPENDENCIES (Lines 1620-1628)
+      11.1 Chart.js Library (1621)
+      11.2 Application Modules (1623-1626)
+          - translations.js
+          - licensing-ui.js
+          - mass-print-manager.js
+          - renderer.js
+    
+    ============================================================================ -->
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <div class="header-main">
+          <div class="header-title">
+            <h1>🖨️ 3D Printer Control Panel</h1>
+            <div
+              class="app-version"
+              id="appVersion"
+              onclick="manualCheckForUpdates()"
+              title="Check for Updates"
+              style="cursor: pointer"
+            >
+              v—
+            </div>
+          </div>
+          <div class="printers-counter">
+            <span class="counter printing">🧊 <span id="count-printing">0</span></span>
+            <span class="counter offline">🔌 <span id="count-offline">0</span></span>
+            <span class="counter ready">✅ <span id="count-ready">0</span></span>
+            <span class="counter complete">🏁 <span id="count-complete">0</span></span>
+            <span class="counter paused">⏸️ <span id="count-paused">0</span></span>
+            <span class="counter error">🚫 <span id="count-error">0</span></span>
+            <span
+              class="counter theme-toggle"
+              onclick="toggleTheme()"
+              title="Toggle Theme"
+              style="cursor: pointer"
+            >
+              <span id="themeIcon">🌙</span>
+            </span>
+          </div>
+        </div>
+        <div class="controls">
+          <button class="btn btn-primary" onclick="startNetworkScan()">
+            🔧 <span id="managePrintersBtnText">Manage Printers</span>
+          </button>
+          <button class="btn btn-secondary" onclick="testAllConnections()" data-i18n="test_all">
+            🔗 Test All Connections
+          </button>
+          <button class="btn btn-telegram" onclick="openTelegramSettingsModal()">
+            🤖 Telegram
+          </button>
+          <button class="btn btn-tuya" onclick="openSmartPlugsModal()">
+            🔌 <span data-i18n="smart_plugs">Smart Plugs</span>
+          </button>
+          <button class="btn btn-secondary" onclick="openAnalyticsModal()">
+            📈 <span id="analyticsBtnText">Analytics</span>
+          </button>
+          <button class="btn btn-web-server" id="webServerBtn" onclick="toggleWebServerModal()">
+            🌐 <span id="webServerBtnText" data-i18n="web_server_btn_text">Web Server</span>
+          </button>
+          <button
+            class="btn btn-primary"
+            onclick="openLicensingModal()"
+            style="background: linear-gradient(135deg, #ffc107, #ff9800); border-color: #ffc107"
+          >
+            🔐 <span id="licenseBtnText" data-i18n="license_btn_header">Лицензия</span>
+          </button>
+          <div class="interval-selector">
+            <label>Polling interval: </label>
+            <select id="pollingInterval" onchange="updatePollingInterval(this.value)">
+              <option value="10000">10 sec</option>
+              <option value="15000">15 sec</option>
+              <option value="20000">20 sec</option>
+              <option value="30000" selected>30 sec</option>
+              <option value="45000">45 sec</option>
+              <option value="60000">60 sec</option>
+              <option value="75000">75 sec</option>
+              <option value="90000">90 sec</option>
+            </select>
+          </div>
+        </div>
+      </header>
+
+      <main>
+        <section class="card">
+          <h2>📊 Printer Status</h2>
+          <div id="printersContainer" class="printers-container"></div>
+        </section>
+
+        <section class="card">
+          <h2>📋 Event Log</h2>
+          <div class="console">
+            <div id="messageConsole" class="console-content"></div>
+            <div class="console-controls">
+              <button class="btn btn-small" onclick="clearConsole()">🗑️ Clear</button>
+              <button class="btn btn-small" onclick="exportLogs()">📥 Export</button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Footer -->
+      <footer
+        style="
+          text-align: center;
+          padding: 15px 20px;
+          font-size: 12px;
+          color: #888;
+          border-top: 1px solid rgba(255, 255, 255, 0.1);
+          margin-top: 20px;
+        "
+      >
+        <p style="margin: 0 0 5px 0">© 2025 Tom Tomich | 3D Printer Control Panel</p>
+        <p style="margin: 0; font-size: 11px">
+          <a
+            href="https://github.com/Tombraider2006/KCP/blob/main/LICENSE.md"
+            target="_blank"
+            style="color: #888; text-decoration: underline"
+            >License</a
+          >
+        </p>
+      </footer>
+    </div>
+
+    <!-- Add Printer Modal -->
+    <div id="addPrinterModal" class="modal">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3 data-i18n="add_printer">➕ Add Printer</h3>
+          <span class="close" onclick="closeAddPrinterModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="printerType" data-i18n="printer_type">Printer type:</label>
+            <select id="printerType" onchange="togglePrinterTypeFields('add')">
+              <option value="klipper" data-i18n="klipper_moonraker">Klipper (Moonraker)</option>
+              <option value="bambu" data-i18n="bambu_lab">Bambu Lab</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="printerName" data-i18n="printer_name">Printer name:</label>
+            <input type="text" id="printerName" placeholder="My Printer" />
+          </div>
+          <div class="form-group">
+            <label for="printerIP" data-i18n="ip_address">IP address:</label>
+            <input type="text" id="printerIP" placeholder="192.168.1.100" />
+          </div>
+
+          <!-- Klipper specific fields -->
+          <div id="klipperFields" class="printer-type-fields">
+            <div class="form-group">
+              <label for="webInterfacePort" data-i18n="web_interface_port_optional"
+                >Web interface port (optional):</label
+              >
+              <input type="number" id="webInterfacePort" placeholder="80" />
+            </div>
+          </div>
+
+          <!-- Bambu Lab specific fields -->
+          <div id="bambuFields" class="printer-type-fields" style="display: none">
+            <div class="form-group">
+              <label for="accessCode" data-i18n="access_code">Access Code:</label>
+              <div style="display: flex; gap: 5px; align-items: center">
+                <input type="password" id="accessCode" placeholder="12345678" style="flex: 1" />
+                <button
+                  type="button"
+                  class="toggle-visibility"
+                  data-target="accessCode"
+                  title="Show/Hide"
+                >
+                  👁️
+                </button>
+              </div>
+              <small data-i18n="access_code_hint"
+                >Get from printer settings → Network → Access Code</small
+              >
+            </div>
+            <div class="form-group">
+              <label for="serialNumber" data-i18n="serial_number">Serial Number:</label>
+              <div style="display: flex; gap: 5px; align-items: center">
+                <input
+                  type="password"
+                  id="serialNumber"
+                  placeholder="01P00A123456789"
+                  style="flex: 1"
+                />
+                <button
+                  type="button"
+                  class="toggle-visibility"
+                  data-target="serialNumber"
+                  title="Show/Hide"
+                >
+                  👁️
+                </button>
+              </div>
+              <small data-i18n="serial_number_hint">Find on printer label or in settings</small>
+            </div>
+            <div class="form-group">
+              <label>
+                <input type="checkbox" id="bambuDevMode" checked />
+                <span data-i18n="dev_mode_enabled">Developer Mode enabled on printer</span>
+              </label>
+              <small style="display: block; margin-top: 5px" data-i18n="dev_mode_warning"
+                >⚠️ Developer mode must be enabled in printer settings</small
+              >
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <button class="btn btn-primary" onclick="addPrinter()" data-i18n="add">Add</button>
+            <button class="btn" onclick="closeAddPrinterModal()" data-i18n="cancel">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Edit Printer Modal -->
+    <div id="editPrinterModal" class="modal">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3>✏️ Edit Printer</h3>
+          <span class="close" onclick="closeEditPrinterModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="editPrinterId" />
+          <div class="form-group">
+            <label for="editPrinterType">Printer type:</label>
+            <select id="editPrinterType" onchange="togglePrinterTypeFields('edit')">
+              <option value="klipper">Klipper (Moonraker)</option>
+              <option value="bambu">Bambu Lab</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="editPrinterName">Printer name:</label>
+            <input type="text" id="editPrinterName" />
+          </div>
+          <div class="form-group">
+            <label for="editPrinterIP">IP address:</label>
+            <input type="text" id="editPrinterIP" placeholder="192.168.1.100" />
+          </div>
+
+          <!-- Klipper specific fields -->
+          <div id="editKlipperFields" class="printer-type-fields">
+            <div class="form-group">
+              <label for="editPrinterPort">Moonraker port:</label>
+              <input type="number" id="editPrinterPort" placeholder="7125" />
+            </div>
+            <div class="form-group">
+              <label for="editWebInterfacePort">Web interface port (optional):</label>
+              <input type="number" id="editWebInterfacePort" placeholder="80" />
+            </div>
+
+            <!-- Klipper Authorization Section -->
+            <div
+              class="form-group"
+              style="
+                margin-top: 20px;
+                padding-top: 15px;
+                border-top: 1px solid rgba(255, 255, 255, 0.1);
+              "
+            >
+              <h4 style="margin-bottom: 15px">
+                🔐 <span data-i18n="klipper_auth_title">Klipper Authorization</span>
+              </h4>
+
+              <div
+                style="
+                  background: rgba(0, 123, 255, 0.1);
+                  border: 1px solid rgba(0, 123, 255, 0.3);
+                  border-radius: 8px;
+                  padding: 15px;
+                  margin-bottom: 15px;
+                "
+              >
+                <div style="display: flex; align-items: flex-start; gap: 10px">
+                  <div style="font-size: 20px; margin-top: 2px">💡</div>
+                  <div>
+                    <strong
+                      style="color: #00d4ff; display: block; margin-bottom: 8px"
+                      data-i18n="klipper_auth_help_title"
+                      >Зачем нужна авторизация?</strong
+                    >
+                    <div style="font-size: 14px; line-height: 1.5; color: #ccc">
+                      <p style="margin: 0 0 8px 0">
+                        🔒
+                        <strong data-i18n="klipper_auth_help_security"
+                          >Безопасность: Защита принтера от несанкционированного доступа</strong
+                        >
+                      </p>
+                      <p style="margin: 0 0 8px 0">
+                        🌐
+                        <strong data-i18n="klipper_auth_help_remote"
+                          >Удаленный доступ: Подключение к принтеру через интернет</strong
+                        >
+                      </p>
+                      <p style="margin: 0 0 8px 0">
+                        🔧
+                        <strong data-i18n="klipper_auth_help_moonraker"
+                          >Настройка Moonraker: Если включена авторизация в конфиге</strong
+                        >
+                      </p>
+                      <p style="margin: 0">
+                        ⚠️
+                        <strong data-i18n="klipper_auth_help_optional"
+                          >Не всегда нужно: Многие принтеры работают без авторизации</strong
+                        >
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <p
+                style="color: #ccc; margin-bottom: 15px; font-size: 14px"
+                data-i18n="klipper_auth_desc"
+              >
+                Printer requires authorization to connect
+              </p>
+
+              <div class="form-group">
+                <label for="editKlipperUsername" data-i18n="klipper_auth_username">Username:</label>
+                <input
+                  type="text"
+                  id="editKlipperUsername"
+                  data-i18n-placeholder="klipper_auth_username_placeholder"
+                />
+              </div>
+
+              <div class="form-group">
+                <label for="editKlipperPassword" data-i18n="klipper_auth_password">Password:</label>
+                <input
+                  type="password"
+                  id="editKlipperPassword"
+                  data-i18n-placeholder="klipper_auth_password_placeholder"
+                />
+              </div>
+
+              <div class="form-group">
+                <label>
+                  <input type="checkbox" id="editKlipperSaveCreds" checked />
+                  <span data-i18n="klipper_auth_save_creds">Save credentials</span>
+                </label>
+              </div>
+
+              <div class="form-group" style="margin-top: 15px">
+                <button
+                  class="btn btn-primary"
+                  onclick="testKlipperConnectionSimple()"
+                  style="margin-right: 10px"
+                  data-i18n="klipper_connection_test"
+                >
+                  🔍 Test Connection
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bambu Lab specific fields -->
+          <div id="editBambuFields" class="printer-type-fields" style="display: none">
+            <div class="form-group">
+              <label for="editAccessCode" data-i18n="access_code">Access Code:</label>
+              <div style="display: flex; gap: 5px; align-items: center">
+                <input type="password" id="editAccessCode" placeholder="12345678" style="flex: 1" />
+                <button
+                  type="button"
+                  class="toggle-visibility"
+                  data-target="editAccessCode"
+                  title="Show/Hide"
+                >
+                  👁️
+                </button>
+              </div>
+              <small data-i18n="access_code_hint"
+                >Get from printer settings → Network → Access Code</small
+              >
+            </div>
+            <div class="form-group">
+              <label for="editSerialNumber" data-i18n="serial_number">Serial Number:</label>
+              <div style="display: flex; gap: 5px; align-items: center">
+                <input
+                  type="password"
+                  id="editSerialNumber"
+                  placeholder="01P00A123456789"
+                  style="flex: 1"
+                />
+                <button
+                  type="button"
+                  class="toggle-visibility"
+                  data-target="editSerialNumber"
+                  title="Show/Hide"
+                >
+                  👁️
+                </button>
+              </div>
+              <small data-i18n="serial_number_hint">Find on printer label or in settings</small>
+            </div>
+          </div>
+
+          <!-- Smart Plug Configuration -->
+          <div
+            class="form-group"
+            style="
+              margin-top: 25px;
+              padding-top: 20px;
+              border-top: 1px solid rgba(255, 255, 255, 0.1);
+            "
+          >
+            <h4 style="margin-bottom: 15px">
+              🔌 <span data-i18n="smart_plug_title">Smart Plug</span>
+            </h4>
+
+            <div class="form-group">
+              <label for="editPlugType" data-i18n="plug_type">Connection type:</label>
+              <select id="editPlugType" onchange="togglePlugDeviceFields()">
+                <option value="" data-i18n="plug_not_configured">Not configured</option>
+                <option value="tuya">Tuya Cloud API</option>
+                <option value="homeassistant">Home Assistant</option>
+              </select>
+              <small
+                ><span data-i18n="plug_configure_first">Configure connection first:</span>
+                <a
+                  href="#"
+                  onclick="event.preventDefault(); openSmartPlugsModal();"
+                  data-i18n="smart_plugs_settings"
+                  >Settings</a
+                ></small
+              >
+            </div>
+
+            <!-- Tuya Device Selection -->
+            <div id="editTuyaDeviceGroup" class="form-group" style="display: none">
+              <label for="editTuyaDevice" data-i18n="tuya_select_device">Select Tuya device:</label>
+              <div style="display: flex; gap: 10px">
+                <select id="editTuyaDevice" style="flex: 1">
+                  <option value="" data-i18n="tuya_not_connected">Not connected</option>
+                </select>
+                <button
+                  type="button"
+                  class="btn btn-small"
+                  onclick="refreshTuyaDevicesInEdit()"
+                  title="Refresh"
+                >
+                  🔄
+                </button>
+              </div>
+            </div>
+
+            <!-- Home Assistant Entity Selection -->
+            <div id="editHADeviceGroup" class="form-group" style="display: none">
+              <label for="editHAEntity" data-i18n="ha_select_device"
+                >Select Home Assistant entity:</label
+              >
+              <div style="display: flex; gap: 10px">
+                <select id="editHAEntity" style="flex: 1">
+                  <option value="" data-i18n="ha_not_connected">Not connected</option>
+                </select>
+                <button
+                  type="button"
+                  class="btn btn-small"
+                  onclick="refreshHAEntitiesInEdit()"
+                  title="Refresh"
+                >
+                  🔄
+                </button>
+              </div>
+            </div>
+
+            <div id="editTuyaAutomation" style="display: none">
+              <h5 style="margin: 15px 0 10px 0; font-size: 14px">
+                ⚙️ <span data-i18n="tuya_automation">Automation:</span>
+              </h5>
+
+              <label class="checkbox-label">
+                <input type="checkbox" id="editAutoShutdownEnabled" />
+                <span data-i18n="tuya_auto_shutdown_complete"
+                  >Auto-shutdown after print complete</span
+                >
+              </label>
+
+              <div class="sub-setting" id="editAutoShutdownDelayGroup">
+                <label for="editAutoShutdownDelay" data-i18n="tuya_shutdown_delay"
+                  >Shutdown delay (minutes):</label
+                >
+                <input type="number" id="editAutoShutdownDelay" min="0" max="60" value="5" />
+              </div>
+
+              <label class="checkbox-label">
+                <input type="checkbox" id="editAutoShutdownError" />
+                <span data-i18n="tuya_auto_shutdown_error">Auto-shutdown on print error</span>
+              </label>
+
+              <label class="checkbox-label">
+                <input type="checkbox" id="editAutoShutdownOverheat" checked />
+                <span data-i18n="tuya_auto_shutdown_overheat"
+                  >Auto-shutdown on overheat (MCU > 70°C)</span
+                >
+              </label>
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <button class="btn btn-primary" onclick="savePrinterChanges()">Save</button>
+            <button class="btn" onclick="closeEditPrinterModal()">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Telegram Settings Modal -->
+    <div id="telegramSettingsModal" class="modal">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3>🤖 Telegram Settings</h3>
+          <span class="close" onclick="closeTelegramSettingsModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="telegramBotToken">Bot Token:</label>
+            <input
+              type="password"
+              id="telegramBotToken"
+              placeholder="1234567890:ABCdefGHIjklMNopQRstUVwxyz"
+            />
+            <small>Get this from @BotFather in Telegram</small>
+            <small style="display: block; margin-top: 5px; color: #ffa726"
+              >💡 If saved, will be shown as dots (click to edit)</small
+            >
+          </div>
+          <div class="form-group">
+            <label for="telegramChatId">Chat ID:</label>
+            <input type="text" id="telegramChatId" placeholder="123456789" />
+            <small>Send /start to your bot and check logs</small>
+          </div>
+          <div class="form-group">
+            <label>
+              <input type="checkbox" id="telegramEnabled" />
+              <span id="labelEnableTelegram">Enable Telegram notifications</span>
+            </label>
+          </div>
+          <div class="notification-settings">
+            <h4 id="telegramNotifyTitle">Notify on:</h4>
+            <label
+              ><input type="checkbox" id="notifyPrintComplete" checked />
+              <span id="labelPrintComplete">Print complete</span></label
+            >
+            <label
+              ><input type="checkbox" id="notifyPrintStart" checked />
+              <span id="labelPrintStart">Print start</span></label
+            >
+            <label
+              ><input type="checkbox" id="notifyPrintError" checked />
+              <span id="labelPrintError">Print error</span></label
+            >
+            <label
+              ><input type="checkbox" id="notifyPrintPaused" checked />
+              <span id="labelPrintPaused">Print paused</span></label
+            >
+            <label
+              ><input type="checkbox" id="notifyPrinterOffline" />
+              <span id="labelPrinterOffline">Printer offline</span></label
+            >
+            <label
+              ><input type="checkbox" id="notifyPrinterOnline" />
+              <span id="labelPrinterOnline">Printer online</span></label
+            >
+
+            <label
+              ><input type="checkbox" id="notifyInefficiency" checked />
+              <span id="labelInefficiency">Inefficiency event</span></label
+            >
+            <label
+              ><input type="checkbox" id="notifyInefficiencyReason" checked />
+              <span id="labelInefficiencyReason">Inefficiency reason saved</span></label
+            >
+            <div style="margin-left: 24px; margin-top: 8px; display: flex; flex-direction: column; gap: 6px;">
+              <label>
+                <input type="checkbox" id="notifyInefficiencyGaps" checked />
+                <span id="labelInefficiencyGaps">Idle between jobs (gaps)</span>
+              </label>
+              <label>
+                <input type="checkbox" id="notifyInefficiencyPauses" checked />
+                <span id="labelInefficiencyPauses">Pauses during print</span>
+              </label>
+            </div>
+            <label
+              ><input type="checkbox" id="notifyProgramStart" checked />
+              <span id="labelProgramStart">Program start</span></label
+            >
+
+            <h4
+              style="
+                margin-top: 20px;
+                padding-top: 15px;
+                border-top: 1px solid rgba(255, 255, 255, 0.1);
+              "
+            >
+              🔌 <span data-i18n="telegram_power_events">Smart Plugs Events:</span>
+            </h4>
+            <label
+              ><input type="checkbox" id="notifyPowerOff" checked />
+              <span data-i18n="telegram_notify_power_off">Power auto-shutdown</span></label
+            >
+            <label
+              ><input type="checkbox" id="notifyEmergencyShutdown" checked />
+              <span data-i18n="telegram_notify_emergency"
+                >Emergency shutdown (overheat)</span
+              ></label
+            >
+          </div>
+          <div class="modal-footer">
+            <button
+              class="btn btn-help"
+              onclick="showTelegramHelpModal()"
+              style="margin-right: auto"
+              data-i18n="help"
+            >
+              ❓ Help
+            </button>
+            <button class="btn btn-primary" onclick="saveTelegramSettings()">Save</button>
+            <button class="btn btn-secondary" onclick="testTelegramConnection()">
+              Test Connection
+            </button>
+            <button class="btn" onclick="closeTelegramSettingsModal()">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Analytics Modal -->
+    <div id="analyticsModal" class="modal">
+      <div class="modal-content" style="max-width: 1100px">
+        <div class="modal-header">
+          <h3>📈 Analytics</h3>
+          <span class="close" onclick="closeAnalyticsModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <div
+            class="form-group"
+            style="display: flex; gap: 20px; align-items: center; flex-wrap: wrap"
+          >
+            <div>
+              <label id="analyticsPeriodLabel">Период:</label>
+              <select id="analyticsPeriod">
+                <option value="1d">За день</option>
+                <option value="7d">За неделю</option>
+                <option value="30d">За месяц</option>
+                <option value="custom">Произвольный</option>
+              </select>
+            </div>
+            <div>
+              <label id="analyticsPrinterLabel">Принтер:</label>
+              <select id="analyticsPrinter"></select>
+            </div>
+            <div id="analyticsCustomRange" style="display: none; gap: 10px; align-items: end">
+              <div>
+                <label id="analyticsFromLabel">С</label>
+                <input type="date" id="analyticsFrom" />
+              </div>
+              <div>
+                <label id="analyticsToLabel">По</label>
+                <input type="date" id="analyticsTo" />
+              </div>
+            </div>
+          </div>
+
+          <div class="printers-counter" style="margin-top: 10px">
+            <span class="counter printing"
+              ><span id="stat-print-time">0s</span
+              ><span style="margin-left: 6px" id="kpiPrintLabel">Общее время печати</span></span
+            >
+            <span class="counter ready"
+              ><span id="stat-idle-time">0s</span
+              ><span style="margin-left: 6px" id="kpiIdleLabel">Общее время простоя</span></span
+            >
+            <span class="counter complete"
+              ><span id="stat-efficiency">0.0%</span
+              ><span style="margin-left: 6px" id="kpiEffLabel">Эффективность</span></span
+            >
+            <span class="counter error"
+              ><span id="stat-energy-cost">0</span
+              ><span style="margin-left: 6px" id="kpiCostLabel">Стоимость энергии</span></span
+            >
+          </div>
+
+          <div class="tabs" style="display: flex; gap: 20px; margin-top: 15px">
+            <button
+              class="btn btn-secondary btn-small"
+              onclick="setAnalyticsTab('eff')"
+              id="tabEffBtn"
+            >
+              Эффективность
+            </button>
+            <button
+              class="btn btn-secondary btn-small"
+              onclick="setAnalyticsTab('ineff')"
+              id="tabIneffBtn"
+            >
+              Неэффективность
+            </button>
+            <button
+              class="btn btn-secondary btn-small"
+              onclick="setAnalyticsTab('energy')"
+              id="tabEnergyBtn"
+            >
+              Энергопотребление
+            </button>
+            <button
+              class="btn btn-secondary btn-small"
+              onclick="setAnalyticsTab('settings')"
+              id="tabSettingsBtn"
+            >
+              Настройки
+            </button>
+            <button
+              class="btn btn-secondary btn-small"
+              onclick="setAnalyticsTab('help')"
+              id="tabHelpBtn"
+            >
+              ❓ Помощь
+            </button>
+          </div>
+
+          <div id="analyticsTabContent" style="margin-top: 10px">
+            <!-- content filled by renderer.js -->
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Inefficiency Comment Modal -->
+    <div id="inefficiencyCommentModal" class="modal">
+      <div class="modal-content" style="max-width: 600px">
+        <div class="modal-header">
+          <h3 id="ineffCommentModalTitle">📝 Add Comment</h3>
+          <span class="close" onclick="closeInefficiencyCommentModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <div style="margin-bottom: 15px">
+            <h4 id="ineffCommentPrinterName" style="color: #00d4ff; margin-bottom: 5px">
+              Printer Name
+            </h4>
+            <div style="display: flex; gap: 20px; flex-wrap: wrap; font-size: 14px; color: #888">
+              <span
+                ><strong id="ineffCommentTypeLabel">Type:</strong>
+                <span id="ineffCommentType">Gap</span></span
+              >
+              <span
+                ><strong id="ineffCommentDurationLabel">Duration:</strong>
+                <span id="ineffCommentDuration">15m</span></span
+              >
+            </div>
+            <div style="margin-top: 8px; font-size: 13px; color: #666">
+              <span id="ineffCommentPeriod">Period: 2024-01-01 10:00 - 10:15</span>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="ineffCommentTextarea" id="ineffCommentLabel">Comment / Reason:</label>
+            <textarea
+              id="ineffCommentTextarea"
+              rows="5"
+              placeholder="Enter the reason for this inefficiency period..."
+              style="
+                width: 100%;
+                padding: 10px;
+                border: 1px solid #444;
+                background: #2a2a2a;
+                color: #fff;
+                border-radius: 5px;
+                font-family: inherit;
+                resize: vertical;
+              "
+            ></textarea>
+            <small id="ineffCommentHint" style="color: #888; display: block; margin-top: 5px">
+              💡 Example: Material change, maintenance, waiting for parts, operator break, etc.
+            </small>
+          </div>
+
+          <div class="modal-footer" style="margin-top: 20px; gap: 10px">
+            <button class="btn btn-primary" onclick="saveInefficiencyComment()">
+              <span id="ineffCommentSaveBtn">💾 Save Comment</span>
+            </button>
+            <button
+              class="btn btn-danger"
+              onclick="deleteInefficiencyComment()"
+              id="ineffCommentDeleteBtn"
+              style="display: none"
+            >
+              <span id="ineffCommentDeleteText">🗑️ Delete</span>
+            </button>
+            <button class="btn btn-secondary" onclick="closeInefficiencyCommentModal()">
+              <span id="ineffCommentCancelBtn">Cancel</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Clear Analytics Confirmation Modal -->
+    <div id="clearAnalyticsModal" class="modal">
+      <div class="modal-content" style="max-width: 500px">
+        <div class="modal-header">
+          <h3 id="clearAnalyticsModalTitle">⚠️ Clear Analytics Data</h3>
+          <span class="close" onclick="closeClearAnalyticsModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <p
+            id="clearAnalyticsWarning1"
+            style="font-size: 16px; line-height: 1.6; color: #e74c3c; font-weight: bold"
+          >
+            ⚠️ Warning! This action is irreversible!
+          </p>
+          <p
+            id="clearAnalyticsWarning2"
+            style="font-size: 14px; line-height: 1.6; margin-top: 15px"
+          >
+            All analytics data will be permanently deleted, including:
+          </p>
+          <ul style="margin-top: 10px; line-height: 1.8">
+            <li id="clearAnalyticsItem1">Print and idle time history</li>
+            <li id="clearAnalyticsItem2">All status transition events</li>
+            <li id="clearAnalyticsItem3">Inefficiency periods and operator reports</li>
+            <li id="clearAnalyticsItem4">Energy consumption statistics</li>
+          </ul>
+          <p
+            id="clearAnalyticsWarning3"
+            style="font-size: 14px; line-height: 1.6; margin-top: 15px; color: #888"
+          >
+            Power settings (wattage, cost per kWh) will be preserved.
+          </p>
+          <p
+            id="clearAnalyticsConfirm"
+            style="font-size: 14px; line-height: 1.6; margin-top: 15px; font-weight: bold"
+          >
+            Are you sure you want to continue?
+          </p>
+          <div class="modal-footer" style="margin-top: 20px; gap: 10px">
+            <button class="btn btn-danger" onclick="confirmClearAnalytics()">
+              <span id="clearAnalyticsYesBtn">Yes, Clear All Data</span>
+            </button>
+            <button class="btn btn-secondary" onclick="closeClearAnalyticsModal()">
+              <span id="clearAnalyticsNoBtn">Cancel</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bambu Lab Info Modal -->
+    <div id="bambuInfoModal" class="modal">
+      <div class="modal-content" style="max-width: 500px">
+        <div class="modal-header">
+          <h3 id="bambuInfoModalTitle">🎋 Bambu Lab</h3>
+          <span class="close" onclick="closeBambuInfoModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <p style="font-size: 16px; line-height: 1.6">
+            <strong id="bambuPrinterName"></strong>
+          </p>
+          <p id="bambuInfoMessage" style="font-size: 14px; line-height: 1.6; margin-top: 15px">
+            ℹ️ Bambu Lab printers use mobile app <strong>Bambu Handy</strong> or
+            <strong>Bambu Studio</strong> for control.
+          </p>
+          <p
+            id="bambuInfoNoWeb"
+            style="font-size: 14px; line-height: 1.6; margin-top: 10px; color: #888"
+          >
+            There is no local web interface available for this printer type.
+          </p>
+          <div class="modal-footer" style="margin-top: 20px">
+            <button
+              class="btn btn-help"
+              onclick="showBambuLabHelpModal()"
+              style="margin-right: auto"
+            >
+              ❓ <span id="bambuInfoHelpBtn">Help</span>
+            </button>
+            <button class="btn btn-primary" onclick="closeBambuInfoModal()">OK</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Network Scan Modal -->
+    <div id="networkScanModal" class="modal">
+      <div class="modal-content" style="max-width: 800px">
+        <div class="modal-header">
+          <h3 id="networkScanModalTitle">🔧 Add & Manage Printers</h3>
+          <span class="close" onclick="closeNetworkScanModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <!-- Printer Management Options -->
+          <div id="scanOptions" class="form-group" style="margin-bottom: 20px">
+            <div
+              style="
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+                gap: 12px;
+                margin-bottom: 15px;
+              "
+            >
+              <button
+                class="btn btn-primary"
+                onclick="openAddPrinterModal(); closeNetworkScanModal();"
+              >
+                ➕ <span id="addManuallyBtn">Add Manually</span>
+              </button>
+              <button class="btn btn-secondary" onclick="executeScan()">
+                🔍 <span id="startScanBtn">Scan Network</span>
+              </button>
+              <button
+                class="btn btn-secondary"
+                onclick="importPrinters(); closeNetworkScanModal();"
+              >
+                📥 <span id="importFromFileBtn">Import</span>
+              </button>
+              <button
+                class="btn btn-secondary"
+                onclick="exportPrinters(); closeNetworkScanModal();"
+              >
+                📤 <span id="exportToFileBtn">Export</span>
+              </button>
+              <button
+                class="btn btn-secondary"
+                onclick="openMassPrintModal(); closeNetworkScanModal();"
+                style="background: linear-gradient(135deg, #ff9800, #ff5722); border-color: #ff9800"
+              >
+                🖨️ <span data-i18n="mass_print_btn">Send to Print</span>
+              </button>
+              <button
+                class="btn btn-secondary"
+                onclick="deleteAllPrinters()"
+                id="deleteAllBtn"
+                style="background: #d43f3a; border-color: #d43f3a"
+              >
+                🗑️ <span id="deleteAllBtnText" data-i18n="deleteAllBtnText">Delete All</span>
+              </button>
+            </div>
+            <div
+              style="
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+                gap: 8px;
+                text-align: center;
+                color: #aaa;
+                font-size: 15px;
+                margin-top: 8px;
+              "
+            >
+              <span id="addManuallyHint" data-i18n="addManualHint" style="padding: 4px"
+                >➕ Add printer by IP</span
+              >
+              <span id="scanHint" data-i18n="scanHint" style="padding: 4px"
+                >🔍 Find in network</span
+              >
+              <span id="importHint" data-i18n="importHint" style="padding: 4px"
+                >📥 Restore backup</span
+              >
+              <span id="exportHint" data-i18n="exportHint" style="padding: 4px"
+                >📤 Save config</span
+              >
+              <span id="massPrintHint" data-i18n="massPrintHint" style="padding: 4px"
+                >🖨️ Send files to printers</span
+              >
+              <span
+                id="deleteAllHint"
+                data-i18n="deleteAllHint"
+                style="color: #ff6b6b; padding: 4px"
+                >🗑️ Remove all printers</span
+              >
+            </div>
+          </div>
+
+          <!-- Scan Progress -->
+          <div id="scanProgress" style="display: none; margin-bottom: 20px">
+            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px">
+              <div
+                class="spinner"
+                style="
+                  width: 20px;
+                  height: 20px;
+                  border: 3px solid #333;
+                  border-top-color: #00d4ff;
+                  border-radius: 50%;
+                  animation: spin 1s linear infinite;
+                "
+              ></div>
+              <span id="scanProgressText">Scanning network...</span>
+            </div>
+            <div style="background: #2a2a2a; border-radius: 5px; overflow: hidden; height: 8px">
+              <div
+                id="scanProgressBar"
+                style="
+                  background: linear-gradient(90deg, #00d4ff, #0088ff);
+                  height: 100%;
+                  width: 0%;
+                  transition: width 0.3s;
+                "
+              ></div>
+            </div>
+            <div style="margin-top: 5px; font-size: 12px; color: #666">
+              <span id="scanProgressDetails">0 / 0 IPs checked</span>
+            </div>
+          </div>
+
+          <!-- Scan Results -->
+          <div id="scanResults" style="display: none">
+            <div
+              style="
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                margin-bottom: 15px;
+                flex-wrap: wrap;
+                gap: 10px;
+              "
+            >
+              <h4 id="scanResultsTitle" style="margin: 0">
+                Found Printers (<span id="foundPrintersCount">0</span>)
+              </h4>
+              <div style="display: flex; gap: 10px; align-items: center">
+                <span
+                  id="selectedPrintersCount"
+                  style="display: none; color: #00d4ff; font-weight: bold; font-size: 14px"
+                ></span>
+                <button
+                  class="btn btn-secondary btn-small"
+                  onclick="selectAllPrinters()"
+                  id="selectAllPrintersBtn"
+                >
+                  <span id="selectAllBtnText">Select All</span>
+                </button>
+                <button
+                  class="btn btn-secondary btn-small"
+                  onclick="deselectAllPrinters()"
+                  id="deselectAllPrintersBtn"
+                >
+                  <span id="deselectAllBtnText">Deselect All</span>
+                </button>
+              </div>
+            </div>
+            <div style="margin-bottom: 15px; display: flex; gap: 10px; flex-wrap: wrap">
+              <button
+                class="btn btn-primary"
+                onclick="batchAddSelectedPrinters()"
+                id="batchAddSelectedBtn"
+                disabled
+              >
+                ➕ <span id="batchAddSelectedBtnText">Add Selected (0)</span>
+              </button>
+              <button class="btn btn-secondary" onclick="batchAddAllPrinters()" id="batchAddAllBtn">
+                ➕ <span id="batchAddAllBtnText">Add All New</span>
+              </button>
+            </div>
+            <div id="scanResultsList" style="max-height: 400px; overflow-y: auto">
+              <!-- Results will be dynamically added here -->
+            </div>
+          </div>
+
+          <!-- No Results Message -->
+          <div id="scanNoResults" style="display: none; text-align: center; padding: 40px 20px">
+            <div style="font-size: 48px; margin-bottom: 15px">🔍</div>
+            <p id="noResultsMessage" style="font-size: 16px; color: #888">
+              No printers found on the network
+            </p>
+            <small id="noResultsTip" style="color: #666"
+              >Make sure printers are powered on and connected to the same network</small
+            >
+          </div>
+
+          <div
+            class="modal-footer"
+            style="
+              margin-top: 20px;
+              display: flex;
+              justify-content: space-between;
+              align-items: center;
+            "
+          >
+            <button
+              class="btn btn-help"
+              onclick="showPrinterManagementHelp()"
+              style="margin-right: auto"
+            >
+              ❓ <span id="helpBtnText">Help</span>
+            </button>
+            <button class="btn btn-secondary" onclick="closeNetworkScanModal()">
+              <span id="scanCloseBtn">Close</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bambu Lab Warning Modal -->
+    <div id="bambuWarningModal" class="modal">
+      <div class="modal-content" style="max-width: 600px">
+        <div class="modal-header">
+          <h3 id="bambuWarningTitle">⚠️ Important: Bambu Lab Setup</h3>
+          <span class="close" onclick="closeBambuWarningModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <p id="bambuWarningMessage" style="font-size: 16px; margin-bottom: 20px">
+            To use Bambu Lab printers, you need to manually enter:
+          </p>
+          <div
+            style="
+              background: #2a2a2a;
+              padding: 20px;
+              border-radius: 8px;
+              border-left: 4px solid #00d4ff;
+              margin-bottom: 20px;
+            "
+          >
+            <p id="bambuWarningStep1" style="margin: 10px 0">
+              1️⃣ <strong>Access Code</strong> - get it from printer settings → Network
+            </p>
+            <p id="bambuWarningStep2" style="margin: 10px 0">
+              2️⃣ <strong>Serial Number</strong> - find it on the printer label
+            </p>
+            <p id="bambuWarningStep3" style="margin: 10px 0">
+              3️⃣ Click ✏️ <strong>Edit</strong> on each Bambu Lab printer
+            </p>
+          </div>
+          <div
+            style="
+              background: #3a2a1a;
+              padding: 15px;
+              border-radius: 8px;
+              border-left: 4px solid #ff9800;
+            "
+          >
+            <p style="margin: 0; font-size: 14px; color: #ffb84d">
+              ⚠️ <strong>Important:</strong> As of January 2025, Bambu Lab blocked third-party apps.
+              <a
+                href="https://github.com/Tombraider2006/KCP/blob/main/docs/BAMBU_LAB_CONNECTION_TROUBLESHOOTING.md"
+                target="_blank"
+                style="color: #00d4ff"
+                >Read more →</a
+              >
+            </p>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button
+            class="btn btn-primary"
+            onclick="closeBambuWarningModal()"
+            id="bambuWarningButton"
+          >
+            Got it
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Audio element for completion sound -->
+    <audio id="completionSound" preload="auto">
+      <source src="windows-xp-print-complete.mp3" type="audio/mpeg" />
+      Your browser does not support the audio element.
+    </audio>
+
+    <!-- Temperature Sensors Selection Modal -->
+    <div id="tempSensorsModal" class="modal">
+      <div class="modal-content" style="max-width: 700px">
+        <div class="modal-header">
+          <h3>🌡️ <span id="tempSensorsModalTitle"></span></h3>
+          <span class="close" onclick="closeTempSensorsModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <p id="tempSensorsDescription" style="color: #ccc; margin-bottom: 15px">
+            <strong id="tempSensorsForAdvanced"></strong> <span id="tempSensorsDescText"></span
+            ><br />
+            <span id="tempSensorsAutoRecommended"></span>
+          </p>
+          <div id="tempSensorsContent" style="margin: 20px 0">
+            <!-- Dynamically filled -->
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-primary" onclick="saveTempSensorsSelection()">
+              <span id="tempSensorsSaveBtn"></span>
+            </button>
+            <button class="btn" onclick="closeTempSensorsModal()">
+              <span id="tempSensorsSkipBtn"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Telegram Help Modal -->
+    <div id="telegramHelpModal" class="modal">
+      <div class="modal-content" style="max-width: 900px">
+        <div class="modal-header">
+          <h2 id="telegramHelpTitle">Telegram Bot Setup Help</h2>
+          <span class="close" onclick="closeTelegramHelpModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <div class="analytics-card" style="margin: 0">
+            <div class="analytics-help-content" id="telegramHelpContent">
+              <!-- Content will be filled by JavaScript -->
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-primary" onclick="closeTelegramHelpModal()" data-i18n="close">
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bambu Lab Help Modal -->
+    <div id="bambuLabHelpModal" class="modal">
+      <div class="modal-content" style="max-width: 900px">
+        <div class="modal-header">
+          <h2 id="bambuLabHelpTitle">Bambu Lab Printer Setup</h2>
+          <span class="close" onclick="closeBambuLabHelpModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <div class="analytics-card" style="margin: 0">
+            <div class="analytics-help-content" id="bambuLabHelpContent">
+              <!-- Content will be filled by JavaScript -->
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-primary" onclick="closeBambuLabHelpModal()">Close</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Web Server Modal -->
+    <div id="webServerModal" class="modal">
+      <div class="modal-content" style="max-width: 600px">
+        <div class="modal-header">
+          <h2>
+            🌐
+            <span id="webServerModalTitle" data-i18n="web_server_modal_title"
+              >Web Server Settings</span
+            >
+          </h2>
+          <span class="close" onclick="closeWebServerModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <div class="analytics-card" style="margin: 0">
+            <div style="padding: 1.5rem">
+              <div
+                class="web-server-status"
+                id="webServerStatus"
+                style="
+                  background: rgba(0, 212, 255, 0.1);
+                  padding: 1rem;
+                  border-radius: 8px;
+                  border: 1px solid rgba(0, 212, 255, 0.3);
+                "
+              >
+                <div class="status-indicator">
+                  <span class="status-dot" id="webServerStatusDot"></span>
+                  <span
+                    id="webServerStatusText"
+                    style="color: #00d4ff; font-weight: 600"
+                    data-i18n="web_server_status_checking"
+                    >Checking...</span
+                  >
+                </div>
+              </div>
+
+              <div class="form-group" style="margin-top: 1.5rem">
+                <label
+                  for="webServerPort"
+                  style="color: #7ea8c8; font-weight: 600; margin-bottom: 0.5rem; display: block"
+                >
+                  <span id="webServerPortLabel" data-i18n="web_server_port_label"
+                    >Server Port:</span
+                  >
+                </label>
+                <input
+                  type="number"
+                  id="webServerPort"
+                  value="8000"
+                  min="1000"
+                  max="65535"
+                  style="
+                    width: 100%;
+                    padding: 0.7rem;
+                    background: rgba(10, 22, 40, 0.5);
+                    border: 1px solid rgba(0, 212, 255, 0.3);
+                    border-radius: 8px;
+                    font-size: 1rem;
+                    color: #00d4ff;
+                  "
+                />
+                <small style="color: #7ea8c8; display: block; margin-top: 0.5rem">
+                  <span id="webServerPortHint" data-i18n="web_server_port_hint"
+                    >Recommended: 8000-9000</span
+                  >
+                </small>
+              </div>
+
+              <div
+                class="web-server-info"
+                id="webServerInfo"
+                style="
+                  display: none;
+                  margin-top: 1rem;
+                  padding: 1rem;
+                  background: rgba(0, 212, 255, 0.15);
+                  border-radius: 8px;
+                  border: 1px solid rgba(0, 212, 255, 0.4);
+                "
+              >
+                <p style="margin: 0 0 0.5rem 0; font-weight: 600; color: #00d4ff">
+                  🌐
+                  <span id="webServerUrlText" data-i18n="web_server_url_text"
+                    >Web interface is available at:</span
+                  >
+                </p>
+                <div
+                  id="webServerUrl"
+                  style="margin: 0.5rem 0; line-height: 1.8; font-size: 0.95rem"
+                >
+                  <a
+                    href="http://localhost:8000"
+                    onclick="openWebInterfaceLink(event)"
+                    style="color: #4dabf7; text-decoration: none; font-weight: 500"
+                  >
+                    http://localhost:8000
+                  </a>
+                </div>
+                <p style="margin: 0.5rem 0 0 0; font-size: 0.9rem; color: #b8d4e8">
+                  <span id="webServerClientsText" data-i18n="web_server_clients_text"
+                    >Connected clients:</span
+                  >
+                  <strong style="color: #00d4ff" id="webServerClients">0</strong>
+                </p>
+              </div>
+
+              <div
+                style="
+                  margin-top: 1.5rem;
+                  padding: 1rem;
+                  background: rgba(0, 212, 255, 0.1);
+                  border-radius: 8px;
+                  border: 1px solid rgba(0, 212, 255, 0.2);
+                "
+              >
+                <h4 style="margin-top: 0; color: #00d4ff">
+                  <span id="webServerWhatIsItTitle" data-i18n="web_server_what_is_it_title"
+                    >What is this?</span
+                  >
+                </h4>
+                <p style="margin: 0.5rem 0; line-height: 1.6; color: #b8d4e8">
+                  <span id="webServerWhatIsItText" data-i18n="web_server_what_is_it_text">
+                    Web server allows you to manage printers through a browser from any device on
+                    your local network. Just open the address on your computer, tablet or phone.
+                  </span>
+                </p>
+                <ul
+                  style="margin: 0.5rem 0; padding-left: 1.5rem; line-height: 1.8; color: #b8d4e8"
+                >
+                  <li>
+                    <span id="webServerFeature1" data-i18n="web_server_feature1"
+                      >View status of all printers</span
+                    >
+                  </li>
+                  <li>
+                    <span id="webServerFeature2" data-i18n="web_server_feature2"
+                      >Real-time monitoring</span
+                    >
+                  </li>
+                  <li>
+                    <span id="webServerFeature3" data-i18n="web_server_feature3"
+                      >Access from any device on network</span
+                    >
+                  </li>
+                  <li>
+                    <span id="webServerFeature4" data-i18n="web_server_feature4"
+                      >No installation required</span
+                    >
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-info" onclick="openWebServerHelp()" style="margin-right: auto">
+            <span id="webServerHelpBtnText" data-i18n="web_server_btn_help">📖 Help</span>
+          </button>
+          <button class="btn btn-success" id="webServerToggleBtn" onclick="toggleWebServer()">
+            <span id="webServerToggleBtnText" data-i18n="web_server_btn_start">▶️ Start</span>
+          </button>
+          <button
+            class="btn btn-primary"
+            id="webServerOpenBtn"
+            onclick="openWebInterfaceLink()"
+            style="display: none"
+          >
+            <span id="webServerOpenBtnText" data-i18n="web_server_btn_open">Open in Browser</span>
+          </button>
+          <button class="btn btn-secondary" onclick="closeWebServerModal()">
+            <span id="webServerCloseBtnText" data-i18n="web_server_btn_close">Close</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Модальное окно настройки умных розеток -->
+    <div id="smartPlugsModal" class="modal">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3>🔌 <span data-i18n="smart_plugs_config">Smart Plugs Configuration</span></h3>
+          <span class="close" onclick="closeSmartPlugsModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <!-- Выбор типа подключения -->
+          <div class="info-box">
+            <h4>📡 <span data-i18n="plugs_connection_type">Connection Type:</span></h4>
+            <p data-i18n="plugs_choose_type">Choose how you want to connect your smart plugs:</p>
+          </div>
+
+          <div class="plugs-type-selector">
+            <label class="plug-type-card" onclick="selectPlugType('tuya')">
+              <input type="radio" name="plugType" value="tuya" checked />
+              <div class="card-content">
+                <div class="card-icon">☁️</div>
+                <div class="card-title">Tuya Cloud API</div>
+                <div class="card-description" data-i18n="plugs_tuya_desc">
+                  Direct connection to Tuya/Smart Life
+                </div>
+                <div class="card-features">
+                  <span>✅ <span data-i18n="plugs_easy_setup">Easy setup</span></span>
+                  <span>✅ <span data-i18n="plugs_tuya_devices">Tuya devices only</span></span>
+                </div>
+              </div>
+            </label>
+
+            <label class="plug-type-card" onclick="selectPlugType('homeassistant')">
+              <input type="radio" name="plugType" value="homeassistant" />
+              <div class="card-content">
+                <div class="card-icon">🏠</div>
+                <div class="card-title">Home Assistant</div>
+                <div class="card-description" data-i18n="plugs_ha_desc">
+                  Universal solution for all brands
+                </div>
+                <div class="card-features">
+                  <span
+                    >✅
+                    <span data-i18n="plugs_all_brands">All brands (Tuya, Yandex, etc.)</span></span
+                  >
+                  <span>✅ <span data-i18n="plugs_local_control">Local control</span></span>
+                </div>
+              </div>
+            </label>
+          </div>
+
+          <!-- Секция Tuya -->
+          <div id="tuyaConfigSection" class="plug-config-section" style="display: block">
+            <h4>☁️ Tuya Cloud API</h4>
+
+            <div class="info-box">
+              <h5>📋 <span data-i18n="tuya_preparation">Preparation:</span></h5>
+              <ol>
+                <li>
+                  <span data-i18n="tuya_step1">Register at</span>
+                  <a href="#" onclick="openExternalUrl('https://iot.tuya.com')">iot.tuya.com</a>
+                </li>
+                <li><span data-i18n="tuya_step2">Create Cloud Project</span></li>
+                <li><span data-i18n="tuya_step3">Get Access ID and Access Secret</span></li>
+                <li><span data-i18n="tuya_step4">Subscribe to Smart Home PaaS API</span></li>
+                <li><span data-i18n="tuya_step5">Link your Smart Life account</span></li>
+              </ol>
+            </div>
+
+            <div class="form-group">
+              <label for="tuyaRegion" data-i18n="tuya_region">Region:</label>
+              <select id="tuyaRegion">
+                <option value="https://openapi.tuyaeu.com">Europe</option>
+                <option value="https://openapi.tuyaus.com">USA</option>
+                <option value="https://openapi.tuyacn.com">China</option>
+                <option value="https://openapi.tuyain.com">India</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="tuyaAccessId" data-i18n="tuya_access_id">Access ID:</label>
+              <input type="text" id="tuyaAccessId" placeholder="xxxxxxxxxxxxxxxxxx" />
+            </div>
+
+            <div class="form-group">
+              <label for="tuyaAccessSecret" data-i18n="tuya_access_secret">Access Secret:</label>
+              <input
+                type="password"
+                id="tuyaAccessSecret"
+                placeholder="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              />
+              <small data-i18n="tuya_encrypted">⚠️ Will be stored encrypted</small>
+              <small
+                style="display: block; margin-top: 5px; color: #ffa726"
+                data-i18n="tuya_secret_saved_hint"
+                >💡 If saved, will be shown as dots (click to edit)</small
+              >
+            </div>
+
+            <div id="tuyaStatus" class="status-message"></div>
+
+            <div class="button-group">
+              <button class="btn btn-secondary" onclick="testTuyaConnection()">
+                🔍 <span data-i18n="tuya_test_connection">Test Connection</span>
+              </button>
+              <button class="btn btn-primary" onclick="saveTuyaConfig()">
+                💾 <span data-i18n="save">Save</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Секция Home Assistant -->
+          <div id="homeassistantConfigSection" class="plug-config-section" style="display: none">
+            <h4>🏠 Home Assistant</h4>
+
+            <div class="info-box">
+              <h5>📋 <span data-i18n="ha_preparation">Preparation:</span></h5>
+              <ol>
+                <li>
+                  <span data-i18n="ha_step1">Install Home Assistant</span> (<a
+                    href="#"
+                    onclick="openExternalUrl('https://www.home-assistant.io/installation/')"
+                    >home-assistant.io</a
+                  >)
+                </li>
+                <li><span data-i18n="ha_step2">Add your smart plugs to Home Assistant</span></li>
+                <li><span data-i18n="ha_step3">Create Long-Lived Access Token</span></li>
+                <li data-i18n="ha_step4">Profile → Security → Create Token</li>
+              </ol>
+            </div>
+
+            <div class="form-group">
+              <label for="haBaseUrl" data-i18n="ha_url">Home Assistant URL:</label>
+              <input type="text" id="haBaseUrl" placeholder="http://homeassistant.local:8123" />
+              <small data-i18n="ha_url_hint"
+                >Usually: http://homeassistant.local:8123 or http://IP:8123</small
+              >
+            </div>
+
+            <div class="form-group">
+              <label for="haToken" data-i18n="ha_token">Long-Lived Access Token:</label>
+              <textarea
+                id="haToken"
+                placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
+                rows="3"
+                style="font-family: monospace; font-size: 12px"
+              ></textarea>
+              <small data-i18n="ha_token_hint"
+                >Get from: Profile → Security → Long-lived access tokens</small
+              >
+              <small
+                style="display: block; margin-top: 5px; color: #ffa726"
+                data-i18n="ha_token_saved_hint"
+                >💡 If saved, will be shown as dots (click to edit)</small
+              >
+            </div>
+
+            <div id="haStatus" class="status-message"></div>
+
+            <div class="button-group">
+              <button class="btn btn-secondary" onclick="testHomeAssistantConnection()">
+                🔍 <span data-i18n="ha_test_connection">Test Connection</span>
+              </button>
+              <button class="btn btn-primary" onclick="saveHomeAssistantConfig()">
+                💾 <span data-i18n="save">Save</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Информационное сообщение -->
+          <div
+            class="info-box"
+            style="
+              margin-top: 25px;
+              background: rgba(0, 212, 255, 0.1);
+              border-left: 3px solid #00d4ff;
+            "
+          >
+            <p style="margin: 0; font-size: 14px">
+              💡
+              <span data-i18n="plugs_link_info"
+                >To link a specific smart plug to a printer, go to printer settings and select the
+                device from the list.</span
+              >
+            </p>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" onclick="openSmartPlugsHelp()">
+            📚 <span data-i18n="help">Help</span>
+          </button>
+          <button class="btn" onclick="closeSmartPlugsModal()">
+            <span data-i18n="close">Close</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Klipper Authorization Modal -->
+    <div id="klipperAuthModal" class="modal">
+      <div class="modal-content" style="max-width: 500px">
+        <div class="modal-header">
+          <h3 data-i18n="klipper_auth_title">🔐 Klipper Authorization</h3>
+          <span class="close" onclick="closeKlipperAuthModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <p data-i18n="klipper_auth_desc" style="color: #ccc; margin-bottom: 20px">
+            Printer requires authorization to connect
+          </p>
+          <div class="form-group">
+            <label for="klipperAuthUsername" data-i18n="klipper_auth_username">Username:</label>
+            <input
+              type="text"
+              id="klipperAuthUsername"
+              placeholder="Enter username"
+              data-i18n-placeholder="klipper_auth_username_placeholder"
+            />
+          </div>
+          <div class="form-group">
+            <label for="klipperAuthPassword" data-i18n="klipper_auth_password">Password:</label>
+            <input
+              type="password"
+              id="klipperAuthPassword"
+              placeholder="Enter password"
+              data-i18n-placeholder="klipper_auth_password_placeholder"
+            />
+          </div>
+          <div class="form-group">
+            <label style="display: flex; align-items: center; gap: 8px">
+              <input type="checkbox" id="klipperAuthSaveCreds" checked />
+              <span data-i18n="klipper_auth_save_creds">Save credentials</span>
+            </label>
+          </div>
+          <div class="modal-footer">
+            <button
+              class="btn btn-primary"
+              onclick="testKlipperAuth()"
+              data-i18n="klipper_auth_test_connection"
+            >
+              Test connection
+            </button>
+            <button
+              class="btn btn-secondary"
+              onclick="testKlipperConnectionOnly()"
+              style="margin-right: 10px"
+            >
+              🔍 Test without auth
+            </button>
+            <button
+              class="btn btn-info"
+              onclick="diagnoseKlipperConnection()"
+              style="margin-right: 10px"
+              data-i18n="klipper_diagnose_title"
+            >
+              🔧 Diagnose
+            </button>
+            <button class="btn" onclick="closeKlipperAuthModal()" data-i18n="klipper_auth_cancel">
+              Cancel
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Update Available Modal -->
+    <div id="updateAvailableModal" class="modal">
+      <div class="modal-content" style="max-width: 550px">
+        <div class="modal-header">
+          <h2>🎉 <span data-i18n="update_available_title">New Version Available</span></h2>
+          <span class="close" onclick="closeUpdateModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <div
+            class="info-box"
+            style="background: rgba(76, 175, 80, 0.1); border-left: 3px solid #4caf50"
+          >
+            <p style="margin: 0 0 15px 0; font-size: 16px">
+              <strong
+                ><span data-i18n="update_new_version">A new version is available!</span></strong
+              >
+            </p>
+            <div style="display: flex; gap: 20px; margin-bottom: 15px">
+              <div>
+                <span data-i18n="update_current">Current version:</span>
+                <strong id="updateCurrentVersion"></strong>
+              </div>
+              <div>
+                <span data-i18n="update_latest">Latest version:</span>
+                <strong id="updateLatestVersion" style="color: #4caf50"></strong>
+              </div>
+            </div>
+            <p style="margin: 10px 0 0 0; font-size: 14px; color: #888">
+              <span data-i18n="update_recommendation"
+                >We recommend updating to get the latest features and improvements.</span
+              >
+            </p>
+          </div>
+          <div
+            id="updateReleaseNotes"
+            style="
+              margin-top: 15px;
+              max-height: 200px;
+              overflow-y: auto;
+              padding: 10px;
+              background: rgba(0, 0, 0, 0.1);
+              border-radius: 6px;
+              font-size: 13px;
+              display: none;
+            "
+          ></div>
+          <div class="button-group" style="margin-top: 20px">
+            <button class="btn btn-secondary" onclick="closeUpdateModal()">
+              <span data-i18n="update_later">Later</span>
+            </button>
+            <button class="btn btn-primary" onclick="downloadUpdate()" style="background: #4caf50">
+              📥 <span data-i18n="update_download">Download Update</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Power Off Confirmation Modal -->
+    <div id="powerOffConfirmModal" class="modal">
+      <div class="modal-content" style="max-width: 450px">
+        <div class="modal-header">
+          <h2>⚠️ <span data-i18n="power_off_confirm_title">Confirm Power Off</span></h2>
+          <span class="close" onclick="closePowerOffConfirmModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <div style="margin-bottom: 20px">
+            <p data-i18n="power_off_confirm_message">
+              Are you sure you want to turn off the printer?
+            </p>
+            <p style="margin-top: 10px; color: #ffa726; font-size: 14px">
+              <strong id="powerOffPrinterName"></strong>
+            </p>
+            <p
+              style="margin-top: 15px; color: #ff6b6b; font-size: 13px"
+              data-i18n="power_off_confirm_warning"
+            >
+              ⚠️ This will cut power to the printer immediately. Make sure the print is complete or
+              paused.
+            </p>
+          </div>
+          <div class="button-group">
+            <button class="btn btn-secondary" onclick="closePowerOffConfirmModal()">
+              <span data-i18n="cancel">Cancel</span>
+            </button>
+            <button
+              class="btn btn-danger"
+              onclick="confirmPowerOff()"
+              style="background: #ff6b6b; color: white"
+            >
+              🔌 <span data-i18n="power_off_confirm_btn">Turn Off</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================================ -->
+    <!-- LICENSING MODAL -->
+    <!-- ============================================================================ -->
+    <div id="licensingModal" class="modal">
+      <div class="modal-content" style="max-width: 1000px">
+        <div class="modal-header">
+          <h2 data-i18n="licensing_title">🔐 Лицензирование 3DCP</h2>
+          <span class="close" onclick="closeLicensingModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <!-- Текущий статус лицензии -->
+          <div
+            id="licenseStatusBlock"
+            style="
+              padding: 15px;
+              border-radius: 8px;
+              margin-bottom: 20px;
+              background: rgba(0, 212, 255, 0.1);
+              border: 1px solid rgba(0, 212, 255, 0.3);
+            "
+          >
+            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px">
+              <span id="licenseStatusIcon" style="font-size: 24px">🆓</span>
+              <div>
+                <h3
+                  id="licenseStatusTitle"
+                  style="margin: 0; color: #00d4ff"
+                  data-i18n="license_status_free_title"
+                >
+                  FREE версия
+                </h3>
+                <p
+                  id="licenseStatusMessage"
+                  style="margin: 5px 0 0 0; color: #b0b0b0; font-size: 14px"
+                  data-i18n="license_status_free_message"
+                >
+                  До {limit} принтеров - бесплатно
+                </p>
+              </div>
+            </div>
+            <div
+              id="licenseHwidBlock"
+              style="
+                margin-top: 15px;
+                padding-top: 15px;
+                border-top: 1px solid rgba(255, 255, 255, 0.1);
+              "
+            >
+              <p style="margin: 0; font-size: 12px; color: #888" data-i18n="license_hwid_label">
+                Hardware ID:
+              </p>
+              <div style="display: flex; gap: 10px; align-items: center; margin-top: 5px">
+                <code
+                  id="licenseHwid"
+                  style="
+                    flex: 1;
+                    padding: 8px;
+                    background: rgba(0, 0, 0, 0.3);
+                    border-radius: 4px;
+                    font-size: 11px;
+                    color: #00d4ff;
+                  "
+                >
+                  XXXX-XXXX-XXXX-XXXX
+                </code>
+                <button
+                  class="btn btn-secondary"
+                  onclick="copyHWID()"
+                  style="padding: 8px 12px; font-size: 12px"
+                  data-i18n="license_copy_hwid"
+                >
+                  📋 Копировать
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Блок действий (продление/улучшение) - показывается только для активных лицензий -->
+          <div id="licenseActions" style="display: none"></div>
+
+          <!-- Вкладки: Планы / Активация -->
+          <div class="license-tabs">
+            <button
+              id="tabPlans"
+              class="license-tab active"
+              onclick="showLicenseTab('plans')"
+              data-i18n="license_tab_plans"
+            >
+              📦 Тарифы
+            </button>
+            <button
+              id="tabActivate"
+              class="license-tab"
+              onclick="showLicenseTab('activate')"
+              data-i18n="license_tab_activate"
+            >
+              🔑 Активация
+            </button>
+          </div>
+
+          <!-- Контент вкладок -->
+          <div id="licenseTabContent">
+            <!-- Вкладка: Тарифы -->
+            <div id="tabContentPlans" class="license-tab-content active">
+              <h3 style="margin-top: 0" data-i18n="license_select_plan">Выберите тарифный план:</h3>
+
+              <div class="license-plans">
+                <!-- FREE Plan -->
+                <div class="license-plan free">
+                  <div class="plan-header">
+                    <h4>🆓 FREE</h4>
+                    <p class="plan-price" data-i18n="license_free_price">Бесплатно</p>
+                  </div>
+                  <ul class="plan-features">
+                    <li data-i18n="license_free_feature1">✅ До 10 принтеров</li>
+                    <li data-i18n="license_free_feature2">✅ Все функции</li>
+                    <li data-i18n="license_free_feature3">✅ Навсегда</li>
+                  </ul>
+                  <button
+                    class="btn btn-secondary"
+                    disabled
+                    style="opacity: 0.5"
+                    data-i18n="license_free_active"
+                  >
+                    Уже активна
+                  </button>
+                </div>
+
+                <!-- TRIAL Plan -->
+                <div
+                  class="license-plan trial"
+                  style="border: 2px solid #4caf50; cursor: pointer"
+                  onclick="requestTrialLicense()"
+                >
+                  <div class="plan-header">
+                    <h4>⏱️ TRIAL</h4>
+                    <span
+                      class="plan-badge"
+                      style="background: #4caf50"
+                      data-i18n="license_trial_badge"
+                      >Бесплатно!</span
+                    >
+                    <p class="plan-price" data-i18n="license_trial_price">0 ₽</p>
+                  </div>
+                  <ul class="plan-features">
+                    <li data-i18n="license_trial_feature1">✅ Без ограничений по принтерам</li>
+                    <li data-i18n="license_trial_feature2">✅ Все функции</li>
+                    <li data-i18n="license_trial_feature3">✅ 14 дней с момента активации</li>
+                    <li data-i18n="license_trial_feature4">
+                      ⚠️ После окончания → FREE (10 принтеров)
+                    </li>
+                  </ul>
+                  <button
+                    class="btn btn-primary"
+                    onclick="event.stopPropagation(); requestTrialLicense();"
+                    style="background: #4caf50; border-color: #4caf50"
+                    data-i18n="license_btn_request_trial"
+                  >
+                    Запросить Trial
+                  </button>
+                </div>
+
+                <!-- STANDARD Plan -->
+
+                <!-- PROFESSIONAL Plan -->
+                <div
+                  class="license-plan professional"
+                  style="cursor: pointer"
+                  onclick="requestLicensePlan('professional')"
+                >
+                  <div class="plan-header">
+                    <h4>👑 PROFESSIONAL</h4>
+                    <span class="plan-badge" data-i18n="license_badge_recommended"
+                      >Рекомендуем</span
+                    >
+                    <p class="plan-price" data-i18n="license_professional_price">9990 ₽</p>
+                    <p
+                      style="font-size: 0.85em; color: #888; margin: 5px 0 0 0"
+                      data-i18n="license_professional_period"
+                    >
+                      1 год
+                    </p>
+                  </div>
+                  <ul class="plan-features">
+                    <li data-i18n="license_professional_feature1">✅ Все функции программы</li>
+                    <li data-i18n="license_professional_feature2">✅ Лицензия на 1 год</li>
+                    <li data-i18n="license_professional_feature3">
+                      ✅ Перенос на новый ПК (2 раза в год)
+                    </li>
+                    <li data-i18n="license_professional_feature4">✅ Приоритет поддержки</li>
+                  </ul>
+                  <button
+                    class="btn btn-primary"
+                    onclick="event.stopPropagation(); requestLicensePlan('professional');"
+                    data-i18n="license_btn_request"
+                  >
+                    Запросить лицензию
+                  </button>
+                </div>
+              </div>
+
+              <div
+                style="
+                  margin-top: 20px;
+                  padding: 15px;
+                  background: rgba(255, 193, 7, 0.1);
+                  border: 1px solid rgba(255, 193, 7, 0.3);
+                  border-radius: 8px;
+                "
+              >
+                <p
+                  style="margin: 0 0 10px 0; color: #ffc107; font-weight: 500; font-size: 14px"
+                  data-i18n="license_how_to_request_title"
+                >
+                  💡 Как запросить лицензию:
+                </p>
+                <p
+                  id="licenseHowToRequestSteps"
+                  style="margin: 0; color: #b0b0b0; font-size: 13px; line-height: 1.6"
+                  data-i18n="license_how_to_request_steps"
+                >
+                  1. Нажмите <b>"Запросить лицензию"</b> на выбранном тарифе<br />
+                  2. Выберите способ связи (Telegram или Email)<br />
+                  3. Следуйте инструкциям в появившемся окне<br />
+                  4. Дождитесь ответа администратора
+                </p>
+              </div>
+
+              <div
+                style="
+                  margin-top: 15px;
+                  padding: 15px;
+                  background: rgba(255, 87, 34, 0.1);
+                  border: 1px solid rgba(255, 87, 34, 0.3);
+                  border-radius: 8px;
+                "
+              >
+                <p
+                  style="margin: 0; color: #ff5722; font-weight: 600; font-size: 14px"
+                  data-i18n="license_disclaimer_title"
+                >
+                  ⚠️ ВАЖНО - DISCLAIMER:
+                </p>
+                <p
+                  id="licenseDisclaimerText"
+                  style="margin: 10px 0 0 0; color: #b0b0b0; font-size: 13px; line-height: 1.6"
+                  data-i18n="license_disclaimer_text"
+                >
+                  Принтеры <b>Bambu Lab</b> имеют закрытую прошивку.<br />
+                  Их работа с программой <b>НЕ ГАРАНТИРОВАНА</b> и может быть прекращена в любой
+                  момент по независящим от нас причинам (обновления прошивки, блокировка протоколов
+                  и т.д.).<br /><br />
+                  Приобретая лицензию, вы соглашаетесь с этими условиями.
+                </p>
+              </div>
+            </div>
+
+            <!-- Вкладка: Активация -->
+            <div id="tabContentActivate" class="license-tab-content">
+              <h3 style="margin-top: 0" data-i18n="license_activate_title">
+                Активировать лицензию:
+              </h3>
+              <p
+                style="color: #b0b0b0; font-size: 14px; margin-bottom: 20px"
+                data-i18n="license_activate_desc"
+              >
+                Введите ключ, полученный от нас в Telegram или по почте
+              </p>
+
+              <div style="margin-bottom: 15px">
+                <label
+                  style="display: block; margin-bottom: 8px; color: #00d4ff"
+                  data-i18n="license_key_label"
+                  >Лицензионный ключ:</label
+                >
+                <input
+                  type="text"
+                  id="licenseKeyInput"
+                  placeholder="3DCP-XXXX-XXXX-XXXX-XXXX-XXXX"
+                  data-i18n-placeholder="license_key_placeholder"
+                  style="
+                    width: 100%;
+                    padding: 12px;
+                    background: rgba(0, 0, 0, 0.3);
+                    border: 1px solid rgba(255, 255, 255, 0.2);
+                    border-radius: 6px;
+                    color: white;
+                    font-family: monospace;
+                    font-size: 14px;
+                  "
+                  oncontextmenu="return true;"
+                  onpaste="handleLicenseKeyPaste(event)"
+                  data-i18n-title="license_key_tooltip"
+                />
+              </div>
+
+              <button
+                class="btn btn-primary"
+                onclick="activateLicenseKey()"
+                style="width: 100%; padding: 12px"
+                data-i18n="license_btn_activate"
+              >
+                🔑 Активировать лицензию
+              </button>
+
+              <div
+                id="activationResult"
+                style="margin-top: 15px; padding: 12px; border-radius: 6px; display: none"
+              ></div>
+            </div>
+          </div>
+
+          <!-- Кнопка закрытия внизу -->
+          <div
+            style="
+              margin-top: 20px;
+              padding-top: 15px;
+              border-top: 1px solid rgba(255, 255, 255, 0.1);
+              text-align: center;
+            "
+          >
+            <button
+              class="btn btn-secondary"
+              onclick="closeLicensingModal()"
+              style="min-width: 200px; padding: 12px 24px"
+              data-i18n="license_btn_close"
+            >
+              ❌ Закрыть
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================================ -->
+    <!-- MASS PRINT MODAL -->
+    <!-- ============================================================================ -->
+    <div id="massPrintModal" class="modal">
+      <div class="modal-content" style="max-width: 900px">
+        <div class="modal-header">
+          <h2 data-i18n="mass_print_title">📤 Массовая отправка файлов</h2>
+          <span class="close" onclick="closeMassPrintModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <!-- File Selection -->
+          <div class="form-group" style="margin-bottom: 25px">
+            <label for="massPrintFileInput" data-i18n="mass_print_select_file"
+              >Выберите файл для печати:</label
+            >
+            <input
+              type="file"
+              id="massPrintFileInput"
+              accept=".gcode"
+              style="
+                width: 100%;
+                padding: 12px;
+                background: rgba(0, 0, 0, 0.3);
+                border: 1px solid rgba(255, 255, 255, 0.2);
+                border-radius: 6px;
+                color: white;
+                font-size: 14px;
+              "
+              onchange="handleMassPrintFileSelect(event)"
+            />
+            <small
+              style="color: #888; font-size: 12px; margin-top: 5px; display: block"
+              data-i18n="mass_print_file_types"
+            >
+              Поддерживаемые форматы: .gcode
+            </small>
+          </div>
+
+          <!-- Printer Selection -->
+          <div class="form-group">
+            <label data-i18n="mass_print_select_printers">Выберите принтеры:</label>
+            <div
+              id="massPrintPrinterList"
+              style="
+                max-height: 300px;
+                overflow-y: auto;
+                border: 1px solid rgba(255, 255, 255, 0.1);
+                border-radius: 6px;
+                padding: 10px;
+                background: rgba(0, 0, 0, 0.2);
+              "
+            >
+              <div
+                id="massPrintNoPrinters"
+                style="text-align: center; color: #888; padding: 20px"
+                data-i18n="mass_print_no_printers"
+              >
+                Нет доступных принтеров
+              </div>
+            </div>
+          </div>
+
+          <!-- Progress Section -->
+          <div id="massPrintProgress" style="display: none; margin-top: 20px">
+            <h4 data-i18n="mass_print_progress_title">Отправка файлов...</h4>
+            <div
+              id="massPrintProgressList"
+              style="
+                max-height: 200px;
+                overflow-y: auto;
+                background: rgba(0, 0, 0, 0.2);
+                border-radius: 6px;
+                padding: 10px;
+              "
+            >
+              <!-- Progress items will be added here -->
+            </div>
+          </div>
+
+          <!-- Selected File Info -->
+          <div
+            id="massPrintFileInfo"
+            style="
+              display: none;
+              margin-top: 15px;
+              padding: 10px;
+              background: rgba(0, 212, 255, 0.1);
+              border: 1px solid rgba(0, 212, 255, 0.3);
+              border-radius: 6px;
+            "
+          >
+            <strong>Выбранный файл:</strong> <span id="massPrintFileName"></span><br />
+            <strong>Размер:</strong> <span id="massPrintFileSize"></span><br />
+            <strong>Выбрано принтеров:</strong> <span id="massPrintSelectedCount">0</span>
+          </div>
+
+          <!-- Bambu Lab Info -->
+          <div
+            id="bambuLabInfo"
+            style="
+              display: none;
+              margin-top: 15px;
+              padding: 12px;
+              background: rgba(255, 152, 0, 0.1);
+              border: 1px solid rgba(255, 152, 0, 0.3);
+              border-radius: 6px;
+            "
+          >
+            <div style="display: flex; align-items: center; margin-bottom: 8px">
+              <span style="font-size: 18px; margin-right: 8px">⚠️</span>
+              <strong style="color: #ff9800">Bambu Lab принтеры</strong>
+            </div>
+            <div style="color: #ccc; font-size: 13px; line-height: 1.4">
+              <strong>Ограничение:</strong> Автоматическая загрузка файлов пока не
+              поддерживается.<br />
+              <strong>Что работает:</strong> Запуск уже загруженных файлов.<br />
+              <strong>Как использовать:</strong> Загрузите файл через Bambu Studio, затем запустите
+              печать здесь.
+            </div>
+          </div>
+
+          <!-- Klipper Info -->
+          <div
+            id="klipperInfo"
+            style="
+              display: none;
+              margin-top: 15px;
+              padding: 12px;
+              background: rgba(76, 175, 80, 0.1);
+              border: 1px solid rgba(76, 175, 80, 0.3);
+              border-radius: 6px;
+            "
+          >
+            <div style="display: flex; align-items: center; margin-bottom: 8px">
+              <span style="font-size: 18px; margin-right: 8px">✅</span>
+              <strong style="color: #4caf50">Klipper принтеры</strong>
+            </div>
+            <div style="color: #ccc; font-size: 13px; line-height: 1.4">
+              <strong>Полная поддержка:</strong> Автоматическая загрузка файлов и запуск печати.<br />
+              <strong>Протокол:</strong> Moonraker API (HTTP).<br />
+              <strong>Форматы:</strong> .gcode файлы.
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button
+            class="btn btn-primary"
+            id="massPrintSendBtn"
+            onclick="startMassPrint()"
+            disabled
+            style="min-width: 150px"
+            data-i18n="mass_print_send_btn"
+          >
+            Отправить на печать
+          </button>
+          <button
+            class="btn btn-secondary"
+            onclick="closeMassPrintModal()"
+            data-i18n="mass_print_cancel_btn"
+          >
+            Отмена
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================================ -->
+    <!-- CONTACT METHOD MODAL (Telegram или Email) -->
+    <!-- ============================================================================ -->
+    <div id="contactMethodModal" class="modal">
+      <div class="modal-content" style="max-width: 600px">
+        <div class="modal-header">
+          <h2 id="contactMethodTitle" data-i18n="contact_modal_title">Запрос лицензии</h2>
+          <span class="close" onclick="closeContactMethodModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <p
+            style="color: #b0b0b0; font-size: 14px; margin-bottom: 25px; text-align: center"
+            data-i18n="contact_modal_desc"
+          >
+            Выберите способ связи для получения лицензии:
+          </p>
+
+          <!-- Telegram вариант (РЕКОМЕНДУЕТСЯ) -->
+          <div
+            style="
+              padding: 20px;
+              background: rgba(76, 175, 80, 0.1);
+              border: 2px solid rgba(76, 175, 80, 0.4);
+              border-radius: 12px;
+              margin-bottom: 20px;
+              cursor: pointer;
+              transition: all 0.3s;
+            "
+            onclick="openTelegramBot(window._selectedPlan)"
+          >
+            <div style="display: flex; align-items: center; gap: 15px">
+              <div style="font-size: 48px">💬</div>
+              <div style="flex: 1">
+                <h3
+                  style="
+                    margin: 0 0 8px 0;
+                    color: #4caf50;
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                  "
+                >
+                  <span data-i18n="contact_telegram_title">Telegram бот</span>
+                  <span
+                    style="
+                      background: #4caf50;
+                      color: white;
+                      padding: 2px 8px;
+                      border-radius: 4px;
+                      font-size: 11px;
+                      font-weight: 600;
+                    "
+                    data-i18n="contact_telegram_fast"
+                    >БЫСТРО</span
+                  >
+                </h3>
+                <p
+                  style="margin: 0; color: #b0b0b0; font-size: 13px; line-height: 1.5"
+                  data-i18n="contact_telegram_desc"
+                >
+                  ✅ Автоматическая обработка<br />
+                  ✅ Ответ в течение нескольких часов<br />
+                  ✅ Удобная коммуникация
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Email вариант (МЕДЛЕННЫЙ) -->
+          <div
+            style="
+              padding: 20px;
+              background: rgba(255, 193, 7, 0.1);
+              border: 2px solid rgba(255, 193, 7, 0.3);
+              border-radius: 12px;
+              cursor: pointer;
+              transition: all 0.3s;
+            "
+            onclick="openEmailRequest(window._selectedPlan)"
+          >
+            <div style="display: flex; align-items: center; gap: 15px">
+              <div style="font-size: 48px">📧</div>
+              <div style="flex: 1">
+                <h3
+                  style="
+                    margin: 0 0 8px 0;
+                    color: #ffc107;
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                  "
+                >
+                  <span data-i18n="contact_email_title">Email</span>
+                  <span
+                    style="
+                      background: #ffc107;
+                      color: #1a1a1a;
+                      padding: 2px 8px;
+                      border-radius: 4px;
+                      font-size: 11px;
+                      font-weight: 600;
+                    "
+                    data-i18n="contact_email_slow"
+                    >МЕДЛЕННО</span
+                  >
+                </h3>
+                <p
+                  style="margin: 0; color: #b0b0b0; font-size: 13px; line-height: 1.5"
+                  data-i18n="contact_email_desc"
+                >
+                  ⚠️ Ручная обработка<br />
+                  ⚠️ Ответ может занять несколько дней<br />
+                  ⚠️ Альтернатива, если нет Telegram
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div
+            style="
+              margin-top: 20px;
+              padding: 12px;
+              background: rgba(255, 255, 255, 0.05);
+              border-radius: 8px;
+              text-align: center;
+            "
+          >
+            <p style="margin: 0; color: #888; font-size: 12px" data-i18n="contact_recommendation">
+              💡 Рекомендуем использовать Telegram для быстрой обработки запроса
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================================ -->
+    <!-- EMAIL REQUEST MODAL -->
+    <!-- ============================================================================ -->
+    <div id="emailRequestModal" class="modal">
+      <div class="modal-content" style="max-width: 700px">
+        <div class="modal-header">
+          <h2>📧 Запрос лицензии через Email</h2>
+          <span class="close" onclick="closeEmailRequestModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <div
+            style="
+              padding: 15px;
+              background: rgba(255, 193, 7, 0.1);
+              border: 1px solid rgba(255, 193, 7, 0.3);
+              border-radius: 8px;
+              margin-bottom: 20px;
+            "
+          >
+            <p style="margin: 0; color: #ffc107; font-weight: 500; font-size: 14px">
+              ⚠️ Внимание: обработка email запросов может занять несколько дней
+            </p>
+          </div>
+
+          <div style="margin-bottom: 15px">
+            <label style="display: block; margin-bottom: 8px; color: #00d4ff; font-weight: 500"
+              >Отправить на:</label
+            >
+            <p
+              id="emailRequestTo"
+              style="
+                margin: 0;
+                padding: 12px;
+                background: rgba(0, 0, 0, 0.3);
+                border: 1px solid rgba(255, 255, 255, 0.2);
+                border-radius: 6px;
+                color: #4caf50;
+                font-family: monospace;
+              "
+            >
+              utolyana@ya.ru
+            </p>
+          </div>
+
+          <div style="margin-bottom: 15px">
+            <label style="display: block; margin-bottom: 8px; color: #00d4ff; font-weight: 500"
+              >Тема письма:</label
+            >
+            <input
+              type="text"
+              id="emailRequestSubject"
+              readonly
+              style="
+                width: 100%;
+                padding: 12px;
+                background: rgba(0, 0, 0, 0.3);
+                border: 1px solid rgba(255, 255, 255, 0.2);
+                border-radius: 6px;
+                color: white;
+                font-family: monospace;
+                font-size: 13px;
+              "
+            />
+          </div>
+
+          <div style="margin-bottom: 20px">
+            <label style="display: block; margin-bottom: 8px; color: #00d4ff; font-weight: 500"
+              >Текст письма:</label
+            >
+            <textarea
+              id="emailRequestBody"
+              readonly
+              rows="15"
+              style="
+                width: 100%;
+                padding: 12px;
+                background: rgba(0, 0, 0, 0.3);
+                border: 1px solid rgba(255, 255, 255, 0.2);
+                border-radius: 6px;
+                color: white;
+                font-family: monospace;
+                font-size: 12px;
+                line-height: 1.6;
+                resize: vertical;
+              "
+            ></textarea>
+          </div>
+
+          <div style="display: flex; gap: 10px">
+            <button
+              class="btn btn-primary"
+              onclick="copyEmailRequest()"
+              style="flex: 1; padding: 12px"
+            >
+              📋 Скопировать текст
+            </button>
+            <button
+              class="btn btn-secondary"
+              onclick="closeEmailRequestModal()"
+              style="flex: 1; padding: 12px"
+            >
+              ❌ Закрыть
+            </button>
+          </div>
+
+          <div
+            style="
+              margin-top: 15px;
+              padding: 12px;
+              background: rgba(0, 212, 255, 0.1);
+              border: 1px solid rgba(0, 212, 255, 0.3);
+              border-radius: 8px;
+            "
+          >
+            <p style="margin: 0; color: #00d4ff; font-size: 13px; text-align: center">
+              💡 Скопируйте текст и отправьте его на указанный email адрес
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script src="../node_modules/chart.js/dist/chart.umd.js"></script>
+
+    <script src="translations.js"></script>
+    <script type="module" src="licensing-ui.js"></script>
+    <script src="mass-print-manager.js"></script>
+    <script src="renderer.js"></script>
+  </body>
+</html>

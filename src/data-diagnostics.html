@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Data Diagnostics - 3D Printer Control Panel</title>
+    <style>
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        margin: 0;
+        padding: 20px;
+        background: #1a1a1a;
+        color: #ffffff;
+      }
+
+      .container {
+        max-width: 800px;
+        margin: 0 auto;
+      }
+
+      h1 {
+        color: #4caf50;
+        text-align: center;
+        margin-bottom: 30px;
+      }
+
+      .section {
+        background: #2a2a2a;
+        border-radius: 8px;
+        padding: 20px;
+        margin-bottom: 20px;
+        border-left: 4px solid #4caf50;
+      }
+
+      .section h2 {
+        margin-top: 0;
+        color: #4caf50;
+      }
+
+      .status {
+        padding: 10px;
+        border-radius: 4px;
+        margin: 10px 0;
+      }
+
+      .status.success {
+        background: rgba(76, 175, 80, 0.2);
+        border: 1px solid #4caf50;
+        color: #4caf50;
+      }
+
+      .status.warning {
+        background: rgba(255, 193, 7, 0.2);
+        border: 1px solid #ffc107;
+        color: #ffc107;
+      }
+
+      .status.error {
+        background: rgba(244, 67, 54, 0.2);
+        border: 1px solid #f44336;
+        color: #f44336;
+      }
+
+      .button {
+        background: #4caf50;
+        color: white;
+        border: none;
+        padding: 12px 24px;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 14px;
+        margin: 5px;
+        transition: background 0.3s;
+      }
+
+      .button:hover {
+        background: #45a049;
+      }
+
+      .button.danger {
+        background: #f44336;
+      }
+
+      .button.danger:hover {
+        background: #d32f2f;
+      }
+
+      .info {
+        background: rgba(33, 150, 243, 0.2);
+        border: 1px solid #2196f3;
+        color: #2196f3;
+        padding: 10px;
+        border-radius: 4px;
+        margin: 10px 0;
+      }
+
+      .log {
+        background: #1a1a1a;
+        border: 1px solid #444;
+        border-radius: 4px;
+        padding: 15px;
+        font-family: 'Courier New', monospace;
+        font-size: 12px;
+        max-height: 300px;
+        overflow-y: auto;
+        white-space: pre-wrap;
+      }
+
+      .hidden {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>🔧 Data Diagnostics</h1>
+
+      <div class="section">
+        <h2>📊 Current Status</h2>
+        <div id="statusContainer">
+          <div class="status" id="statusCheck">
+            <strong>Checking data integrity...</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
+        <h2>🛠️ Actions</h2>
+        <button class="button" onclick="checkDataIntegrity()">Check Data Integrity</button>
+        <button class="button" onclick="runMigration()">Run Data Migration</button>
+        <button class="button danger" onclick="forceCleanup()">
+          Force Cleanup (⚠️ Destructive)
+        </button>
+        <button class="button" onclick="refreshStatus()">Refresh Status</button>
+      </div>
+
+      <div class="section">
+        <h2>📋 Migration Log</h2>
+        <div id="logContainer" class="log">Ready to perform diagnostics...</div>
+      </div>
+
+      <div class="section">
+        <h2>ℹ️ Information</h2>
+        <div class="info">
+          <strong>Data Migration v1.6.51</strong><br />
+          This tool helps resolve data corruption issues that may prevent the application from
+          starting.<br /><br />
+          <strong>What it does:</strong><br />
+          • Validates data integrity<br />
+          • Migrates data from older versions<br />
+          • Cleans corrupted data<br />
+          • Creates automatic backups<br /><br />
+          <strong>Force Cleanup:</strong> This will delete ALL your data and reset to defaults. Use
+          only if migration fails.
+        </div>
+      </div>
+    </div>
+
+    <script>
+      let currentStatus = 'unknown';
+
+      async function log(message) {
+        const logContainer = document.getElementById('logContainer');
+        const timestamp = new Date().toLocaleTimeString();
+        logContainer.textContent += `[${timestamp}] ${message}\n`;
+        logContainer.scrollTop = logContainer.scrollHeight;
+      }
+
+      function updateStatus(status, message) {
+        const statusContainer = document.getElementById('statusContainer');
+        const statusElement = document.getElementById('statusCheck');
+
+        statusElement.className = `status ${status}`;
+        statusElement.innerHTML = `<strong>${message}</strong>`;
+        currentStatus = status;
+      }
+
+      async function checkDataIntegrity() {
+        await log('🔍 Checking data integrity...');
+        updateStatus('warning', 'Checking data integrity...');
+
+        try {
+          // Check if electronAPI is available
+          if (!window.electronAPI) {
+            // Try alternative API access
+            if (typeof require !== 'undefined') {
+              const { ipcRenderer } = require('electron');
+              window.electronAPI = {
+                storeGet: (key, defaultValue) => ipcRenderer.invoke('store-get', key, defaultValue),
+                storeSet: (key, value) => ipcRenderer.invoke('store-set', key, value),
+                invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
+              };
+            } else {
+              throw new Error('Electron API not available - try running from main application');
+            }
+          }
+
+          // Use the new diagnostics API
+          const result = await window.electronAPI.invoke('diagnose-data');
+
+          if (result.success) {
+            await log(`📊 Found ${result.summary.printersCount} printers`);
+            await log(`🔑 License: ${result.summary.hasLicense ? 'Present' : 'None'}`);
+            await log(`📈 Analytics: ${result.summary.hasAnalytics ? 'Present' : 'None'}`);
+            await log(`🏷️ Data version: ${result.summary.dataVersion}`);
+
+            if (result.isValid) {
+              updateStatus('success', '✅ Data integrity check passed');
+              await log('✅ All data appears to be valid');
+            } else {
+              updateStatus('error', '❌ Data integrity issues found');
+              await log('❌ Issues found:');
+              result.issues.forEach((issue) => log(`  • ${issue}`));
+            }
+          } else {
+            updateStatus('error', '❌ Data integrity check failed');
+            await log(`❌ Error: ${result.error}`);
+          }
+        } catch (error) {
+          updateStatus('error', '❌ Data integrity check failed');
+          await log(`❌ Error: ${error.message}`);
+        }
+      }
+
+      async function runMigration() {
+        await log('🚀 Starting data migration...');
+        updateStatus('warning', 'Running data migration...');
+
+        try {
+          if (!window.electronAPI) {
+            // Try alternative API access
+            if (typeof require !== 'undefined') {
+              const { ipcRenderer } = require('electron');
+              window.electronAPI = {
+                storeGet: (key, defaultValue) => ipcRenderer.invoke('store-get', key, defaultValue),
+                storeSet: (key, value) => ipcRenderer.invoke('store-set', key, value),
+                invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
+              };
+            } else {
+              throw new Error('Electron API not available - try running from main application');
+            }
+          }
+
+          const result = await window.electronAPI.invoke('migrate-data');
+
+          if (result.success) {
+            if (result.skipped) {
+              updateStatus('success', '✅ No migration needed');
+              await log('✅ No migration required - data is up to date');
+            } else {
+              updateStatus('success', '✅ Migration completed successfully');
+              await log('✅ Migration completed successfully');
+              if (result.backupPath) {
+                await log(`📁 Backup created: ${result.backupPath}`);
+              }
+            }
+          } else {
+            updateStatus('error', '❌ Migration failed');
+            await log(`❌ Migration failed: ${result.error || 'Unknown error'}`);
+          }
+        } catch (error) {
+          updateStatus('error', '❌ Migration failed');
+          await log(`❌ Error: ${error.message}`);
+        }
+      }
+
+      async function forceCleanup() {
+        if (
+          !confirm(
+            '⚠️ WARNING: This will delete ALL your data and reset to defaults!\n\nAre you sure you want to continue?',
+          )
+        ) {
+          await log('❌ Force cleanup cancelled by user');
+          return;
+        }
+
+        await log('🧹 Starting force cleanup...');
+        updateStatus('warning', 'Performing force cleanup...');
+
+        try {
+          if (!window.electronAPI) {
+            // Try alternative API access
+            if (typeof require !== 'undefined') {
+              const { ipcRenderer } = require('electron');
+              window.electronAPI = {
+                storeGet: (key, defaultValue) => ipcRenderer.invoke('store-get', key, defaultValue),
+                storeSet: (key, value) => ipcRenderer.invoke('store-set', key, value),
+                invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
+              };
+            } else {
+              throw new Error('Electron API not available - try running from main application');
+            }
+          }
+
+          const result = await window.electronAPI.invoke('force-cleanup');
+
+          if (result.success) {
+            updateStatus('success', '✅ Force cleanup completed');
+            await log('✅ Force cleanup completed successfully');
+            if (result.backupPath) {
+              await log(`📁 Backup created: ${result.backupPath}`);
+            }
+            await log(result.message || 'All data cleared and reset to defaults');
+          } else {
+            updateStatus('error', '❌ Force cleanup failed');
+            await log(`❌ Force cleanup failed: ${result.error || 'Unknown error'}`);
+          }
+        } catch (error) {
+          updateStatus('error', '❌ Force cleanup failed');
+          await log(`❌ Error: ${error.message}`);
+        }
+      }
+
+      async function refreshStatus() {
+        await log('🔄 Refreshing status...');
+        await checkDataIntegrity();
+      }
+
+      // Auto-check on load
+      window.addEventListener('DOMContentLoaded', () => {
+        checkDataIntegrity();
+      });
+    </script>
+  </body>
+</html>
