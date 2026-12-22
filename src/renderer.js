@@ -3292,7 +3292,7 @@ function updatePrintersDisplay() {
     container.innerHTML = `
             <div class="no-printers">
                 <p>${t('no_printers')}</p>
-                <button class="btn btn-primary" onclick="openAddPrinterModal()">${t('add_first_printer')}</button>
+                <button class="btn btn-primary" onclick="startNetworkScan()">${t('add_first_printer')}</button>
             </div>
         `;
     return;
