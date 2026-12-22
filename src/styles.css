@@ -103,50 +103,6 @@ header {
   text-overflow: ellipsis;
 }
 
-.app-version {
-  background: rgba(0, 212, 255, 0.2);
-  color: #00d4ff;
-  padding: 4px 8px;
-  border-radius: 8px;
-  font-size: 0.8em;
-  font-weight: bold;
-  border: 1px solid rgba(0, 212, 255, 0.4);
-  white-space: nowrap;
-  flex-shrink: 0;
-  transition: all 0.2s ease;
-}
-
-.app-version:hover {
-  background: rgba(0, 212, 255, 0.3);
-  border-color: #00d4ff;
-  transform: scale(1.05);
-}
-
-.app-version:active {
-  transform: scale(0.95);
-}
-
-/* Стили для номера версии в светлой теме */
-::root[data-theme='light'] .app-version {
-  background: rgba(255, 255, 255, 0.8);
-  color: #1e3a5f;
-  border: 1px solid rgba(30, 58, 95, 0.2);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 2px 8px rgba(30, 58, 95, 0.1);
-}
-
-::root[data-theme='light'] .app-version:hover {
-  background: rgba(255, 255, 255, 0.9);
-  border-color: #1e3a5f;
-  box-shadow: 0 4px 12px rgba(30, 58, 95, 0.15);
-}
-
-::root[data-theme='light'] .app-version:active {
-  transform: scale(0.95);
-  box-shadow: 0 1px 4px rgba(30, 58, 95, 0.2);
-}
-
 .controls {
   display: flex;
   gap: 12px;
@@ -511,6 +467,11 @@ header {
   word-break: break-word;
   flex: 1;
   color: #b8d4e8;
+}
+
+/* Подпись на одной линии с крупным значением */
+.printer-card .info-item {
+  align-items: baseline;
 }
 
 /* ===== КНОПКИ ДЕЙСТВИЙ (УМЕНЬШЕННЫЕ) ===== */
@@ -1207,8 +1168,11 @@ header {
 .state-text,
 .file-text,
 .temp-text,
-.progress-text,
 .updated-text {
+  font-size: 1.6em;
+}
+
+.progress-text {
   font-size: 0.8em;
 }
 
@@ -1217,7 +1181,6 @@ header {
 }
 
 .temp-text {
-  font-size: 0.75em;
   line-height: 1.2;
 }
 
@@ -1258,6 +1221,13 @@ header {
 
   .progress-text-large {
     font-size: 1.3em !important;
+  }
+
+  .state-text,
+  .file-text,
+  .temp-text,
+  .updated-text {
+    font-size: 1.3em;
   }
 }
 

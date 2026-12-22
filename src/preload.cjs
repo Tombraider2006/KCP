@@ -11,6 +11,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onShowTelegramHelpModal: (callback) => ipcRenderer.on('show-telegram-help-modal', callback),
   onShowBambuHelpModal: (callback) => ipcRenderer.on('show-bambu-help-modal', callback),
   onCheckUpdatesMenu: (callback) => ipcRenderer.on('check-updates-menu', callback),
+  onShowAboutModal: (callback) => ipcRenderer.on('show-about-modal', callback),
+  onPrinterTabAction: (callback) =>
+    ipcRenderer.on('printer-tab-action', (event, ...args) => callback(...args)),
+  syncPrinterTabs: (printers) => ipcRenderer.send('sync-printer-tabs', printers),
+  sendPrinterPowerState: (printerId, isOn) =>
+    ipcRenderer.send('printer-power-state', printerId, isOn),
   onLanguageChanged: (callback) => ipcRenderer.on('language-changed', callback),
   onGetPrinterData: (callback) => ipcRenderer.on('get-printer-data', callback),
 

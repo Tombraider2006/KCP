@@ -8,6 +8,7 @@ import {
   Tray,
   nativeImage,
   screen,
+  webFrameMain,
 } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -581,7 +582,10 @@ function createApplicationMenu() {
           label: isRussian
             ? 'О программе 3D Printer Control Panel'
             : 'About 3D Printer Control Panel',
-          click: () => showAboutDialog(isRussian),
+          click: () => {
+            showMainWindow();
+            if (mainWindow) mainWindow.webContents.send('show-about-modal');
+          },
         },
       ],
     },
@@ -589,28 +593,6 @@ function createApplicationMenu() {
 
   const menu = Menu.buildFromTemplate(template);
   Menu.setApplicationMenu(menu);
-}
-
-async function showAboutDialog(isRussian) {
-  const links = [
-    'https://github.com/Rodov/KCP',
-    'https://github.com/Tombraider2006/KCP',
-  ];
-  const { response } = await dialog.showMessageBox(mainWindow, {
-    type: 'info',
-    title: isRussian ? 'О программе' : 'About',
-    message: `3D Printer Control Panel ${APP_VERSION}`,
-    detail: isRussian
-      ? `Неофициальная доработанная версия (Rodov) на основе 1.6.54.\n${links[0]}\n\nАвтор оригинальной программы: Tom Tomich (Tombraider2006).\n${links[1]}\n\nТолько для некоммерческого использования.`
-      : `Unofficial modified version (Rodov) based on 1.6.54.\n${links[0]}\n\nOriginal program by Tom Tomich (Tombraider2006).\n${links[1]}\n\nNon-commercial use only.`,
-    buttons: isRussian
-      ? ['Доработанная версия', 'Оригинал', 'Закрыть']
-      : ['Modified version', 'Original', 'Close'],
-    defaultId: 2,
-    cancelId: 2,
-    noLink: true,
-  });
-  if (links[response]) shell.openExternal(links[response]);
 }
 
 function showTelegramHelp(isRussian) {
@@ -1637,6 +1619,8 @@ function createTabsWindow() {
   // DevTools отключены для продакшена
   // tabsWindow.webContents.openDevTools();
 
+  setupPrinterInterfaceFrames(tabsWindow.webContents);
+
   tabsWindow.on('closed', () => {
     tabsWindow = null;
     printerTabs.clear();
@@ -1645,6 +1629,87 @@ function createTabsWindow() {
   // Tabs window created and shown
 
   return tabsWindow;
+}
+
+/** Вкладка, которой принадлежит адрес страницы принтера. */
+function findPrinterTabByUrl(url) {
+  let address;
+  try {
+    address = new URL(url);
+  } catch {
+    return undefined;
+  }
+  if (address.protocol !== 'http:') return undefined;
+  return [...printerTabs.values()].find(
+    (tab) =>
+      tab.type !== 'bambu' &&
+      tab.ip === address.hostname &&
+      Number(tab.webPort) === Number(address.port || 80),
+  );
+}
+
+/**
+ * Веб-интерфейс Klipper (Fluidd, Mainsail) открыт во вкладке как встроенная страница.
+ * Передать логин в адресе (http://логин:пароль@ip) нельзя: Chromium такие встроенные
+ * страницы блокирует. Поэтому страница открывается без пароля, а форму входа заполняем сами.
+ */
+function setupPrinterInterfaceFrames(contents) {
+  contents.on('did-frame-finish-load', (event, isMainFrame, processId, routingId) => {
+    if (isMainFrame) return;
+    const frame = webFrameMain.fromId(processId, routingId);
+    const tab = frame && findPrinterTabByUrl(frame.url);
+    if (!tab?.authUsername || !tab.authPassword) return;
+    const credentials = JSON.stringify([tab.authUsername, tab.authPassword]);
+    frame
+      .executeJavaScript(`(${fillKlipperLoginForm})(...${credentials})`)
+      .catch((error) => console.log('[PrinterTabs] Login form:', error.message));
+  });
+
+  contents.on('did-fail-load', async (event, errorCode, description, url, isMainFrame) => {
+    const ERR_ABORTED = -3;
+    if (isMainFrame || errorCode === ERR_ABORTED) return;
+    const tab = findPrinterTabByUrl(url);
+    if (!tab) return;
+
+    // Порт веб-интерфейса мог быть указан неверно: ищем Fluidd/Mainsail на других портах
+    const { findKlipperWebPort } = await import('./network-scanner.js');
+    const webPort = await findKlipperWebPort(tab.ip);
+    if (webPort && webPort !== Number(tab.webPort)) {
+      sendPrinterTabAction(tab.id, 'web-port', webPort);
+    } else if (!contents.isDestroyed()) {
+      contents.send('printer-interface-failed', tab.id, description);
+    }
+  });
+}
+
+/** Выполняется внутри страницы принтера: ждёт форму входа и заполняет её. */
+function fillKlipperLoginForm(username, password) {
+  const deadline = Date.now() + 20000;
+  const fill = (input, value) => {
+    // Поле ведёт Vue: значение он увидит только через событие input
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const timer = setInterval(() => {
+    const passwordInput = document.querySelector('form input[type="password"]');
+    const form = passwordInput?.form;
+    const usernameInput = form?.querySelector('input[type="text"], input:not([type])');
+    if (usernameInput) {
+      clearInterval(timer);
+      fill(usernameInput, username);
+      fill(passwordInput, password);
+      setTimeout(() => form.querySelector('button[type="submit"]')?.click(), 300);
+    } else if (Date.now() > deadline) {
+      clearInterval(timer);
+    }
+  }, 500);
+}
+
+/** Действие с принтером выполняет главное окно: там список принтеров и все настройки. */
+function sendPrinterTabAction(printerId, action, value) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('printer-tab-action', printerId, action, value);
+  }
 }
 
 function addPrinterTab(printerData) {
@@ -1847,24 +1912,26 @@ ipcMain.handle('open-external', (event, url) => {
   }
 });
 
+function toPrinterTabData(printerData) {
+  return {
+    id: String(printerData.id),
+    name: String(printerData.name),
+    ip: String(printerData.ip),
+    type: String(printerData.type || 'klipper'),
+    port: String(printerData.port || '7125'),
+    webPort: String(printerData.webPort || '80'),
+    accessCode: printerData.accessCode ? String(printerData.accessCode) : undefined,
+    serialNumber: printerData.serialNumber ? String(printerData.serialNumber) : undefined,
+    // Данные авторизации для Klipper
+    authUsername: printerData.authUsername ? String(printerData.authUsername) : undefined,
+    authPassword: printerData.authPassword ? String(printerData.authPassword) : undefined,
+    hasPlug: Boolean(printerData.tuyaDeviceId || printerData.haEntityId),
+  };
+}
+
 ipcMain.handle('open-printer-window', (event, printerData) => {
   try {
-    const sanitizedPrinterData = {
-      id: String(printerData.id),
-      name: String(printerData.name),
-      ip: String(printerData.ip),
-      type: String(printerData.type || 'klipper'),
-      port: String(printerData.port || '7125'),
-      webPort: String(printerData.webPort || '80'),
-      accessCode: printerData.accessCode ? String(printerData.accessCode) : undefined,
-      serialNumber: printerData.serialNumber ? String(printerData.serialNumber) : undefined,
-      // Добавляем данные авторизации для Klipper
-      authUsername: printerData.authUsername ? String(printerData.authUsername) : undefined,
-      authPassword: printerData.authPassword ? String(printerData.authPassword) : undefined,
-      // Добавляем флаги состояния
-      requiresAuth: printerData.requiresAuth || false,
-      hasConnectedWithoutAuth: printerData.hasConnectedWithoutAuth || false,
-    };
+    const sanitizedPrinterData = toPrinterTabData(printerData);
 
     console.log(
       'Opening printer tab for:',
@@ -1884,6 +1951,34 @@ ipcMain.handle('open-printer-window', (event, printerData) => {
   } catch (error) {
     console.error('Error opening printer tab:', error);
     return { success: false, error: error.message };
+  }
+});
+
+// Кнопки над интерфейсом принтера
+ipcMain.on('printer-tab-action', (event, printerId, action) => {
+  if (action !== 'power-status') showMainWindow();
+  sendPrinterTabAction(printerId, action);
+});
+
+ipcMain.on('printer-power-state', (event, printerId, isOn) => {
+  if (tabsWindow && !tabsWindow.isDestroyed()) {
+    tabsWindow.webContents.send('printer-power-state', printerId, isOn);
+  }
+});
+
+// Принтеры изменились: обновляем открытые вкладки, вкладки удалённых закрываем
+ipcMain.on('sync-printer-tabs', (event, printers) => {
+  if (!tabsWindow || tabsWindow.isDestroyed()) return;
+  for (const [id, tab] of printerTabs) {
+    const printer = printers.find((p) => String(p.id) === id);
+    if (!printer) {
+      tabsWindow.webContents.send('remove-printer-tab', id);
+      continue;
+    }
+    const updated = toPrinterTabData(printer);
+    if (JSON.stringify(updated) === JSON.stringify(tab)) continue;
+    printerTabs.set(id, updated);
+    tabsWindow.webContents.send('update-printer-tab', updated);
   }
 });
 

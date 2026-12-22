@@ -147,6 +147,7 @@ function checkWebInterface(ip, timeout = 1500) {
     // Порты в порядке приоритета (наиболее часто используемые)
     const ports = [
       80, // Mainsail/Fluidd (стандартный HTTP)
+      10088, // Fluidd на принтерах QIDI
       4408, // Кастомный порт (популярный у пользователей)
       4409, // Кастомный порт (популярный у пользователей)
       4400, // Кастомный порт (популярный у пользователей)
@@ -333,4 +334,25 @@ async function scanNetwork(progressCallback, foundCallback) {
   return foundPrinters;
 }
 
-export { scanNetwork, getLocalNetworkIPs };
+/**
+ * Ищет порт, на котором у принтера открывается Fluidd или Mainsail
+ * @returns {Promise<number|undefined>}
+ */
+async function findKlipperWebPort(ip, timeout = 3000) {
+  const ports = [80, 10088, 4408, 4409, 4400, 4401, 8080, 81, 8081];
+  const found = await Promise.all(
+    ports.map(async (port) => {
+      try {
+        const response = await fetch(`http://${ip}:${port}/`, {
+          signal: AbortSignal.timeout(timeout),
+        });
+        return response.ok && /fluidd|mainsail/i.test(await response.text());
+      } catch {
+        return false;
+      }
+    }),
+  );
+  return ports[found.indexOf(true)];
+}
+
+export { scanNetwork, getLocalNetworkIPs, findKlipperWebPort };

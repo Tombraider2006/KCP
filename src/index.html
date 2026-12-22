@@ -131,15 +131,6 @@
         <div class="header-main">
           <div class="header-title">
             <h1>🖨️ 3D Printer Control Panel</h1>
-            <div
-              class="app-version"
-              id="appVersion"
-              onclick="manualCheckForUpdates()"
-              title="Check for Updates"
-              style="cursor: pointer"
-            >
-              v—
-            </div>
           </div>
           <div class="printers-counter">
             <span class="counter printing">🧊 <span id="count-printing">0</span></span>
@@ -176,13 +167,6 @@
           </button>
           <button class="btn btn-web-server" id="webServerBtn" onclick="toggleWebServerModal()">
             🌐 <span id="webServerBtnText" data-i18n="web_server_btn_text">Web Server</span>
-          </button>
-          <button
-            class="btn btn-primary"
-            onclick="openLicensingModal()"
-            style="background: linear-gradient(135deg, #ffc107, #ff9800); border-color: #ffc107"
-          >
-            🔐 <span id="licenseBtnText" data-i18n="license_btn_header">Лицензия</span>
           </button>
           <div class="interval-selector">
             <label>Polling interval: </label>
@@ -1839,6 +1823,36 @@
             <button class="btn btn-primary" onclick="downloadUpdate()" style="background: #4caf50">
               📥 <span data-i18n="update_download">Download Update</span>
             </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- About Modal -->
+    <div id="aboutModal" class="modal">
+      <div class="modal-content" style="max-width: 550px">
+        <div class="modal-header">
+          <h2 id="aboutTitle">О программе</h2>
+          <span class="close" onclick="closeAboutModal()">&times;</span>
+        </div>
+        <div class="modal-body" style="line-height: 1.6">
+          <p style="font-size: 18px; margin: 0 0 15px 0"><strong id="aboutVersion"></strong><br />
+            <a href="#" id="aboutUpdates" onclick="closeAboutModal(); manualCheckForUpdates(); return false" style="color: #4dabf7; font-size: 14px"></a></p>
+          <p style="margin: 0 0 12px 0">
+            <span id="aboutModified"></span><br />
+            <a href="#" onclick="openExternalUrl('https://github.com/Rodov/KCP'); return false" style="color: #4dabf7">github.com/Rodov/KCP</a>
+          </p>
+          <p style="margin: 0 0 12px 0">
+            <span id="aboutOriginal"></span><br />
+            <a href="#" onclick="openExternalUrl('https://github.com/Tombraider2006/KCP'); return false" style="color: #4dabf7">github.com/Tombraider2006/KCP</a>
+          </p>
+          <p style="margin: 0">
+            <span id="aboutTerms"></span><br />
+            <a href="#" id="aboutLicenseFile" onclick="openExternalUrl('https://github.com/Rodov/KCP/blob/main/LICENSE.md'); return false" style="color: #4dabf7"></a><br />
+            <a href="#" id="aboutLicenseKey" onclick="closeAboutModal(); openLicensingModal(); return false" style="color: #4dabf7"></a>
+          </p>
+          <div class="button-group" style="margin-top: 20px">
+            <button class="btn btn-secondary" id="aboutClose" onclick="closeAboutModal()"></button>
           </div>
         </div>
       </div>

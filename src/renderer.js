@@ -199,6 +199,9 @@ async function initApp() {
       manualCheckForUpdates();
     });
 
+    window.electronAPI.onShowAboutModal(openAboutModal);
+    window.electronAPI.onPrinterTabAction(handlePrinterTabAction);
+
     // Слушаем изменения языка
     if (window.electronAPI.onLanguageChanged) {
       window.electronAPI.onLanguageChanged(async (event, lang) => {
@@ -251,16 +254,6 @@ async function initApp() {
     loadTelegramSettings(),
     loadAnalytics(),
   ]);
-
-  // Пока данные грузятся, показываем версию
-  if (window.electronAPI) {
-    window.electronAPI.getAppVersion().then((version) => {
-      const appVersionElement = document.getElementById('appVersion');
-      if (appVersionElement) {
-        appVersionElement.textContent = `v${version}`;
-      }
-    });
-  }
 
   // Ждем завершения загрузки языка и данных параллельно
   await Promise.all([loadLanguagePromise, loadDataPromise]);
@@ -2196,6 +2189,80 @@ async function openPrinterWebInterface(printerId) {
   }
 }
 
+// Передаёт в окно интерфейсов актуальные имена, адреса и пароли принтеров
+function syncPrinterTabs() {
+  const fields = [
+    'id',
+    'name',
+    'ip',
+    'type',
+    'port',
+    'webPort',
+    'accessCode',
+    'serialNumber',
+    'authUsername',
+    'authPassword',
+    'tuyaDeviceId',
+    'haEntityId',
+  ];
+  window.electronAPI.syncPrinterTabs(
+    printers.map((p) => Object.fromEntries(fields.map((field) => [field, p[field]]))),
+  );
+}
+
+// Кнопки над интерфейсом принтера (окно вкладок)
+async function handlePrinterTabAction(printerId, action, value) {
+  if (action === 'add') return startNetworkScan();
+
+  const printer = printers.find((p) => String(p.id) === printerId);
+  if (!printer) return;
+
+  switch (action) {
+    case 'edit':
+      return editPrinter(printer.id);
+    case 'test':
+      return testPrinterConnection(printer, true);
+    case 'sensors':
+      return openTempSensorsEditor(printer.id);
+    case 'remove':
+      return removePrinter(printer.id);
+    case 'power':
+      return togglePrinterPower(printer.id);
+    case 'power-status':
+      return updatePrinterPowerStatus(printer.id);
+    case 'web-port':
+      printer.webPort = String(value);
+      return savePrintersToStorage();
+  }
+}
+
+// Окно «О программе»
+async function openAboutModal() {
+  const ru = currentLang === 'ru';
+  const version = await window.electronAPI.getAppVersion();
+  const text = {
+    aboutTitle: ru ? 'О программе' : 'About',
+    aboutVersion: `3D Printer Control Panel ${version}`,
+    aboutUpdates: ru ? 'Проверить обновления' : 'Check for updates',
+    aboutModified: ru
+      ? 'Неофициальная доработанная версия (Rodov) на основе 1.6.54:'
+      : 'Unofficial modified version (Rodov) based on 1.6.54:',
+    aboutOriginal: ru
+      ? 'Автор оригинальной программы — Tom Tomich (Tombraider2006):'
+      : 'Original program by Tom Tomich (Tombraider2006):',
+    aboutTerms: ru ? 'Только для некоммерческого использования:' : 'Non-commercial use only:',
+    aboutLicenseFile: ru ? 'Лицензия (LICENSE.md)' : 'License (LICENSE.md)',
+    aboutLicenseKey: ru ? 'Лицензионный ключ' : 'License key',
+    aboutClose: ru ? 'Закрыть' : 'Close',
+  };
+  for (const [id, value] of Object.entries(text)) document.getElementById(id).textContent = value;
+  document.getElementById('aboutModal').style.display = 'block';
+}
+
+function closeAboutModal() {
+  document.getElementById('aboutModal').style.display = 'none';
+}
+
 // Функция для воспроизведения звука завершения (Windows XP)
 function playCompletionSound() {
   const audio = document.getElementById('completionSound');
@@ -3766,36 +3833,6 @@ function updatePrintersDisplay() {
                     : ''
                 }
             </div>
-            <div class="printer-actions" onclick="event.stopPropagation()">
-                ${
-                  printer.tuyaDeviceId || printer.haEntityId
-                    ? `
-                <button class="btn btn-tuya btn-small power-btn power-off" data-printer-id="${printer.id}" onclick="togglePrinterPower('${printer.id}')" title="${t('tuya_power_control') || 'Power Control'}">
-                    <span class="power-icon">🔌</span>
-                </button>
-                `
-                    : ''
-                }
-                <button class="btn btn-secondary btn-small" onclick="editPrinter('${printer.id}', event)">
-                    ${t('edit')}
-                </button>
-                <button class="btn btn-warning btn-small" onclick="testPrinterConnection(printers.find(p => p.id === '${printer.id}'), true)">
-                    ${t('test')}
-                </button>
-                ${
-                  printer.type === 'klipper'
-                    ? `
-                <button class="btn btn-info btn-small" onclick="openTempSensorsEditor('${printer.id}', event)" title="Advanced: Configure temperature sensors">
-                    🌡️
-                </button>
-                <!-- Кнопка авторизации убрана - перенесена в редактирование принтера -->
-                `
-                    : ''
-                }
-                <button class="btn btn-danger btn-small" onclick="removePrinter('${printer.id}', event)">
-                    ${t('remove')}
-                </button>
-            </div>
         </div>
         `;
     })
@@ -5327,9 +5364,9 @@ function getChamberTemperature(printer) {
     const tempValue = Number(temp).toFixed(1);
     const isMCU = isMCUSensor(sensorKey, label);
 
-    // MCU > 60°C: красный + шрифт x2
+    // MCU > 60°C: красный и крупнее
     if (isMCU && temp > 60) {
-      const tempHtml = `<span style="color: #ff4444; font-size: 2em; font-weight: bold;">${tempValue}°C</span>`;
+      const tempHtml = `<span style="color: #ff4444; font-size: 1.25em; font-weight: bold;">${tempValue}°C</span>`;
       if (target && target > 0) {
         return `${label}: ${tempHtml} / ${Number(target).toFixed(1)}°C`;
       }
@@ -5390,10 +5427,10 @@ function getChamberTemperature(printer) {
         // Если есть target (для heater_generic)
         const target = value.target;
         if (target && target > 0) {
-          return `${t('chamber')}: ${Number(temp).toFixed(1)}°C / ${Number(target).toFixed(1)}°C`;
+          return `${t('chamber')} ${Number(temp).toFixed(1)}°C / ${Number(target).toFixed(1)}°C`;
         }
 
-        return `${t('chamber')}: ${Number(temp).toFixed(1)}°C`;
+        return `${t('chamber')} ${Number(temp).toFixed(1)}°C`;
       }
     }
   }
@@ -5674,6 +5711,7 @@ async function savePrintersToStorage() {
 
   if (window.electronAPI && window.electronAPI.storeSet) {
     await window.electronAPI.storeSet('printers', printersData);
+    syncPrinterTabs();
     // Очищаем localStorage чтобы избежать конфликтов
     localStorage.removeItem('3d-printer-printers');
   } else {
@@ -6362,12 +6400,12 @@ function sendEventNotification(printer, event, message) {
 }
 
 // Отправка уведомления о старте программы
-function sendProgramStartNotification() {
+async function sendProgramStartNotification() {
   if (!telegramConfig.enabled || !telegramConfig.notifications.programStart) {
     return;
   }
 
-  const appVersion = document.getElementById('appVersion')?.textContent || 'unknown';
+  const appVersion = `v${await window.electronAPI.getAppVersion()}`;
   const printersCount = printers.length;
 
   const notification = {
@@ -9556,23 +9594,7 @@ async function updatePrinterPowerStatus(printerId) {
     }
 
     if (result.success && result.linked) {
-      const powerBtn = document.querySelector(`[data-printer-id="${printerId}"].power-btn`);
-      if (powerBtn) {
-        const isOn = result.isOn;
-        powerBtn.classList.remove('power-on', 'power-off');
-        powerBtn.classList.add(isOn ? 'power-on' : 'power-off');
-
-        // Обновляем иконку в зависимости от состояния
-        const iconSpan = powerBtn.querySelector('.power-icon');
-        if (iconSpan) {
-          iconSpan.textContent = isOn ? '⚡' : '🔌';
-        }
-
-        // Обновляем title
-        powerBtn.title = isOn
-          ? t('turn_off_power') || 'Turn off power'
-          : t('turn_on_power') || 'Turn on power';
-      }
+      window.electronAPI.sendPrinterPowerState(String(printerId), result.isOn);
     }
   } catch (error) {
     console.error('Error updating power status:', error);

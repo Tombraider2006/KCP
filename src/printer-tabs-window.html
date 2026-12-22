@@ -77,9 +77,29 @@
       /* КОНТЕЙНЕР ВКЛАДОК */
       .tabs-container {
         display: flex;
+        overflow-x: auto;
+      }
+
+      .tab-actions {
+        display: flex;
+        flex-shrink: 0;
+        align-items: center;
+        gap: 6px;
+        padding: 0 10px;
+      }
+
+      .tab-actions .btn {
+        flex: none;
+        width: auto;
+        min-height: 32px !important;
+        height: 32px !important;
+        padding: 0 12px !important;
+      }
+
+      .tabs-bar {
+        display: flex;
         background: rgba(13, 27, 42, 0.8);
         border-bottom: 2px solid rgba(0, 255, 255, 0.3);
-        overflow-x: auto;
         min-height: 45px;
         position: relative;
         z-index: 2;
@@ -347,7 +367,10 @@
       <span id="backButtonText">Вернуться на главный экран</span>
     </button>
 
-    <div class="tabs-container" id="tabsContainer"></div>
+    <div class="tabs-bar">
+      <div class="tabs-container" id="tabsContainer"></div>
+      <div class="tab-actions" id="tabActions"></div>
+    </div>
     <div class="tab-content" id="tabContent">
       <div class="no-tabs" id="noTabsMessage">
         <div id="noTabsTitle">Нет открытых интерфейсов</div>
@@ -364,7 +387,7 @@
       async function getBrowserLanguage() {
         // Пытаемся получить сохраненный язык из store
         try {
-          const savedLang = await window.electronAPI.storeGet('appLanguage', null);
+          const savedLang = await ipcRenderer.invoke('store-get', 'appLanguage', null);
           if (savedLang) {
             return savedLang;
           }
@@ -395,6 +418,14 @@
           printer_powered_on: 'Принтер включен',
           network_working: 'Сетевое подключение работает',
           web_accessible: 'Веб-интерфейс доступен в браузере',
+          action_add: '➕ Добавить',
+          action_edit: '✏️ Изменить',
+          action_test: '🔄 Проверить',
+          action_sensors: '🌡️ Датчики',
+          action_remove: '🗑️ Удалить',
+          power_on: 'Включить питание',
+          power_off: 'Выключить питание',
+          confirm_remove: 'Удалить принтер',
         },
         en: {
           back_to_main: 'Back to main screen',
@@ -413,6 +444,14 @@
           printer_powered_on: 'Printer is powered on',
           network_working: 'Network connection is working',
           web_accessible: 'Web interface is accessible in browser',
+          action_add: '➕ Add',
+          action_edit: '✏️ Edit',
+          action_test: '🔄 Test',
+          action_sensors: '🌡️ Sensors',
+          action_remove: '🗑️ Remove',
+          power_on: 'Turn on power',
+          power_off: 'Turn off power',
+          confirm_remove: 'Remove printer',
         },
       };
 
@@ -431,6 +470,7 @@
         document.getElementById('backButtonText').textContent = t('back_to_main');
         document.getElementById('noTabsTitle').textContent = t('no_open_interfaces');
         document.getElementById('noTabsHint').textContent = t('click_printer_cards_to_open');
+        window.tabsManager?.renderActions();
       }
 
       // ФУНКЦИЯ ДЛЯ ВОЗВРАТА НА ГЛАВНЫЙ ЭКРАН
@@ -466,6 +506,18 @@
             this.focusTab(printerId);
           });
 
+          ipcRenderer.on('update-printer-tab', (event, printer) => this.updateTab(printer));
+          ipcRenderer.on('remove-printer-tab', (event, printerId) => this.closeTab(printerId));
+          ipcRenderer.on('printer-interface-failed', (event, printerId, reason) =>
+            this.showLoadError(printerId, reason),
+          );
+          ipcRenderer.on('printer-power-state', (event, printerId, isOn) => {
+            const tab = this.tabs.get(printerId);
+            if (!tab || tab.powerOn === isOn) return;
+            tab.powerOn = isOn;
+            this.renderActions();
+          });
+
           // Обработчик данных Bambu Lab
           ipcRenderer.on('bambu-data-update', (event, printerId, data) => {
             // Received bambu-data-update
@@ -479,56 +531,97 @@
           });
         }
 
-        /**
-         * Авторизация в iframe Klipper принтера
-         * @param {HTMLIFrameElement} iframe - iframe элемент
-         * @param {string} printerId - ID принтера
-         */
-        authenticateKlipperIframe(iframe, printerId) {
-          try {
-            const authData = this.printerAuthData?.get(printerId);
-            if (!authData) return;
+        printerUrl(printer) {
+          return printer.type === 'bambu'
+            ? 'bambu-printer-interface.html'
+            : `http://${printer.ip}:${printer.webPort}`;
+        }
 
-            // Пытаемся получить доступ к содержимому iframe
-            const iframeDoc = iframe.contentDocument || iframe.contentWindow?.document;
-            if (!iframeDoc) {
-              console.log('Cannot access iframe content for authentication');
-              return;
-            }
+        /** Кнопки для принтера, вкладка которого открыта */
+        renderActions() {
+          const container = document.getElementById('tabActions');
+          container.replaceChildren();
+          const tab = this.tabs.get(this.activeTabId);
+          if (!tab) return;
 
-            // Ищем поля ввода логина и пароля
-            const usernameField = iframeDoc.querySelector(
-              'input[type="text"], input[name*="user"], input[name*="login"], input[id*="user"], input[id*="login"]',
+          const addButton = (action, className, text) => {
+            const button = document.createElement('button');
+            button.className = `btn ${className}`;
+            button.dataset.action = action;
+            button.textContent = text;
+            button.addEventListener('click', () => this.runAction(action));
+            container.appendChild(button);
+            return button;
+          };
+
+          if (tab.printer.hasPlug) {
+            const button = addButton(
+              'power',
+              `power-btn ${tab.powerOn ? 'power-on' : 'power-off'}`,
+              tab.powerOn ? '⚡' : '🔌',
             );
-            const passwordField = iframeDoc.querySelector('input[type="password"]');
-
-            if (usernameField && passwordField) {
-              // Заполняем поля
-              usernameField.value = authData.username;
-              passwordField.value = authData.password;
-
-              // Ищем кнопку входа
-              const submitButton = iframeDoc.querySelector(
-                'button[type="submit"], input[type="submit"], button:contains("login"), button:contains("sign in")',
-              );
-              if (submitButton) {
-                submitButton.click();
-              } else {
-                // Пробуем отправить форму
-                const form = usernameField.closest('form');
-                if (form) {
-                  form.submit();
-                }
-              }
-
-              console.log('Klipper authentication attempted for printer:', printerId);
-            }
-          } catch (error) {
-            console.log(
-              'Klipper authentication failed (CORS or other restriction):',
-              error.message,
-            );
+            button.title = tab.powerOn ? t('power_off') : t('power_on');
           }
+          addButton('add', 'btn-primary', t('action_add'));
+          addButton('edit', 'btn-secondary', t('action_edit'));
+          addButton('test', 'btn-warning', t('action_test'));
+          if (!tab.isBambu) addButton('sensors', 'btn-info', t('action_sensors'));
+          addButton('remove', 'btn-danger', t('action_remove'));
+        }
+
+        runAction(action) {
+          const { id, name, ip } = this.tabs.get(this.activeTabId).printer;
+          if (action === 'remove' && !confirm(`${t('confirm_remove')} ${name} (${ip})?`)) return;
+          ipcRenderer.send('printer-tab-action', id, action);
+        }
+
+        /** Принтер изменили в настройках */
+        updateTab(printer) {
+          const tab = this.tabs.get(printer.id);
+          if (!tab) return;
+          const url = this.printerUrl(printer);
+          const needsReload =
+            url !== tab.url ||
+            printer.authUsername !== tab.printer.authUsername ||
+            printer.authPassword !== tab.printer.authPassword;
+
+          tab.printer = printer;
+          tab.url = url;
+          tab.element.querySelector('.tab-name').textContent =
+            `${tab.isBambu ? '🎋' : '🖨️'} ${printer.name}`;
+          this.renderActions();
+          if (needsReload && !tab.isBambu) this.retryLoad(printer.id);
+        }
+
+        showLoadError(tabId, reason) {
+          const tab = this.tabs.get(tabId);
+          if (!tab) return;
+          tab.failed = true;
+
+          const box = document.createElement('div');
+          box.className = 'error-message';
+          const add = (tag, text, parent = box) => {
+            const element = document.createElement(tag);
+            element.textContent = text;
+            parent.appendChild(element);
+            return element;
+          };
+          add('h3', `❌ ${t('interface_load_failed')}`);
+          add('p', `${t('printer')}: ${tab.printer.name}`);
+          add('p', `URL: ${tab.url}`);
+          add('p', `${t('error')}: ${reason}`);
+          add('p', t('please_check'));
+          const list = add('ul', '');
+          for (const key of ['printer_powered_on', 'network_working', 'web_accessible']) {
+            add('li', t(key), list);
+          }
+          const retry = add('button', `🔄 ${t('retry_loading')}`);
+          retry.className = 'retry-btn';
+          retry.addEventListener('click', () => this.retryLoad(tabId));
+
+          const indicator = tab.container.querySelector('.loading-indicator');
+          indicator.replaceChildren(box);
+          indicator.style.display = 'flex';
         }
 
         setupPostMessageProxy() {
@@ -602,48 +695,8 @@
           iframeContainer.className = 'iframe-container';
           iframeContainer.dataset.tabId = tabId;
 
-          // Определяем URL в зависимости от типа принтера
-          let printerUrl;
-          let isBambu = printerData.type === 'bambu';
-
-          if (isBambu) {
-            // Для Bambu Lab используем локальный интерфейс
-            // ИСПРАВЛЕНО: убрали src/ т.к. мы уже в папке src/
-            printerUrl = 'bambu-printer-interface.html';
-            // Loading Bambu Lab interface
-          } else {
-            // Для Klipper используем веб-интерфейс принтера
-            const webPortRaw = printerData.webPort;
-            const webPort =
-              webPortRaw && String(webPortRaw).trim() !== '' ? String(webPortRaw).trim() : '80';
-
-            // Если есть данные авторизации, добавляем их в URL
-            if (printerData.authUsername && printerData.authPassword) {
-              console.log(`[PRINTER-WINDOW] Using auth data for ${printerData.name}:`, {
-                username: printerData.authUsername,
-                password: '***',
-                ip: printerData.ip,
-                webPort: webPort,
-              });
-
-              // Создаем URL с авторизацией
-              const auth = btoa(`${printerData.authUsername}:${printerData.authPassword}`);
-              printerUrl = `http://${printerData.authUsername}:${printerData.authPassword}@${printerData.ip}:${webPort}`;
-
-              console.log(`[PRINTER-WINDOW] Auth URL: ${printerUrl.replace(/:[^@]*@/, ':***@')}`);
-
-              // Также сохраняем данные для fallback авторизации
-              this.printerAuthData = this.printerAuthData || new Map();
-              this.printerAuthData.set(printerData.id, {
-                username: printerData.authUsername,
-                password: printerData.authPassword,
-              });
-            } else {
-              console.log(`[PRINTER-WINDOW] No auth data for ${printerData.name}, using plain URL`);
-              printerUrl = `http://${printerData.ip}:${webPort}`;
-            }
-            // Loading Klipper interface
-          }
+          const isBambu = printerData.type === 'bambu';
+          const printerUrl = this.printerUrl(printerData);
 
           iframeContainer.innerHTML = `
                     <iframe 
@@ -661,17 +714,12 @@
 
           const iframe = iframeContainer.querySelector('.printer-iframe');
 
-          // Для Klipper принтеров с авторизацией добавляем обработчик
-          if (!isBambu && printerData.authUsername && printerData.authPassword) {
-            iframe.addEventListener('load', () => {
-              this.authenticateKlipperIframe(iframe, printerData.id);
-            });
-          }
           const loadingIndicator = iframeContainer.querySelector('.loading-indicator');
 
           // Обработчики событий iframe
           iframe.addEventListener('load', () => {
-            // Iframe loaded successfully
+            // Событие приходит и для страницы ошибки: её закрывает showLoadError()
+            if (this.tabs.get(tabId)?.failed) return;
             loadingIndicator.style.display = 'none';
 
             // Для Bambu Lab отправляем printer ID в iframe
@@ -709,25 +757,6 @@
             }
           });
 
-          iframe.addEventListener('error', (event) => {
-            // Iframe failed to load
-            loadingIndicator.innerHTML = `
-                        <div class="error-message">
-                            <h3>❌ ${t('interface_load_failed')}</h3>
-                            <p><strong>${t('printer')}:</strong> ${printerData.name}</p>
-                            <p><strong>URL:</strong> ${printerUrl}</p>
-                            <p><strong>${t('error')}:</strong> ${t('connection_error')}</p>
-                            <p>${t('check_printer_connection')}</p>
-                            <ul>
-                                <li>${t('printer_powered_on')}</li>
-                                <li>${t('network_working')}</li>
-                                <li>${t('web_accessible')}</li>
-                            </ul>
-                            <button onclick="window.tabsManager.retryLoad('${tabId}', '${printerUrl}')" class="retry-btn">🔄 ${t('retry_loading')}</button>
-                        </div>
-                    `;
-          });
-
           // Добавляем элементы в DOM
           document.getElementById('tabsContainer').appendChild(tabElement);
           document.getElementById('tabContent').appendChild(iframeContainer);
@@ -744,6 +773,7 @@
 
           // Активируем новую вкладку
           this.focusTab(tabId);
+          if (printerData.hasPlug) ipcRenderer.send('printer-tab-action', tabId, 'power-status');
 
           // Скрываем сообщение "нет вкладок"
           document.getElementById('noTabsMessage').style.display = 'none';
@@ -771,7 +801,7 @@
           tab.container.classList.add('active');
 
           this.activeTabId = tabId;
-          // Tab focused
+          this.renderActions();
         }
 
         closeTab(tabId) {
@@ -807,6 +837,7 @@
               this.focusTab(remainingTabs[0]);
             } else {
               this.activeTabId = null;
+              this.renderActions();
               // Показываем сообщение "нет вкладок"
               document.getElementById('noTabsMessage').style.display = 'flex';
             }
@@ -815,11 +846,11 @@
           // Tab closed
         }
 
-        retryLoad(tabId, url) {
+        retryLoad(tabId) {
           if (this.tabs.has(tabId)) {
             const tab = this.tabs.get(tabId);
             const loadingIndicator = tab.container.querySelector('.loading-indicator');
-            const iframe = tab.iframe;
+            tab.failed = false;
 
             loadingIndicator.innerHTML = `
                         <div class="loading-spinner"></div>
@@ -828,7 +859,7 @@
             loadingIndicator.style.display = 'flex';
 
             // Retrying load
-            iframe.src = url;
+            tab.iframe.src = tab.url;
           }
         }
 
