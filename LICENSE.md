@@ -2,11 +2,15 @@
 >
 > Программа распространяется бесплатно: все функции доступны без ключей и ограничений. Поддержать автора, Tom Tomich, можно по желанию: https://t.me/Tom_Tomich
 >
+> Основание для доработки — слова автора при публикации исходного кода версии 1.6.54 (24.10.2026): [«интерес потерян берите что хотите»](https://github.com/Tombraider2006/KCP/commit/08d50df21c491223905e3aa218e25379b9f87474).
+>
 > Для коммерческого использования нужна лицензия автора, условия и контакты ниже.
 >
 > **Modified version by Rodov — Shareware / Donationware**
 >
 > The program is distributed free of charge, with every feature available and no keys or limits. Donations to the author, Tom Tomich, are voluntary: https://t.me/Tom_Tomich
+>
+> This version is based on the author's own words when publishing the 1.6.54 source code (October 24, 2026): ["интерес потерян берите что хотите"](https://github.com/Tombraider2006/KCP/commit/08d50df21c491223905e3aa218e25379b9f87474) ("lost interest, take whatever you want").
 >
 > Commercial use requires a license from the author, see the terms and contacts below.
 
