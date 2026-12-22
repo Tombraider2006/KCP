@@ -85,6 +85,7 @@
         flex-shrink: 0;
         align-items: center;
         gap: 6px;
+        margin-left: auto;
         padding: 0 10px;
       }
 
@@ -145,7 +146,9 @@
         background: rgba(0, 212, 255, 0.4);
       }
 
+      /* Открытый принтер — просто подпись; нажимаются только остальные */
       .tab.active {
+        pointer-events: none;
         background: rgba(0, 212, 255, 0.15);
         color: #00d4ff;
         text-shadow: 0 0 10px rgba(0, 212, 255, 0.5);
@@ -163,29 +166,6 @@
         white-space: nowrap;
         font-size: 14px;
         max-width: 150px;
-      }
-
-      .tab-close {
-        background: rgba(220, 53, 69, 0.2);
-        border: 1px solid rgba(220, 53, 69, 0.4);
-        color: #ff6b6b;
-        cursor: pointer;
-        padding: 2px 8px;
-        border-radius: 4px;
-        font-size: 18px;
-        transition: all 0.2s ease;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        min-width: 24px;
-        height: 24px;
-      }
-
-      .tab-close:hover {
-        background: rgba(220, 53, 69, 0.4);
-        border-color: rgba(220, 53, 69, 0.6);
-        transform: scale(1.1);
-        box-shadow: 0 0 10px rgba(220, 53, 69, 0.5);
       }
 
       /* КОНТЕНТ ВКЛАДОК */
@@ -418,11 +398,11 @@
           printer_powered_on: 'Принтер включен',
           network_working: 'Сетевое подключение работает',
           web_accessible: 'Веб-интерфейс доступен в браузере',
-          action_add: '➕ Добавить',
           action_edit: '✏️ Изменить',
           action_test: '🔄 Проверить',
           action_sensors: '🌡️ Датчики',
           action_remove: '🗑️ Удалить',
+          power: 'Питание',
           power_on: 'Включить питание',
           power_off: 'Выключить питание',
           confirm_remove: 'Удалить принтер',
@@ -444,11 +424,11 @@
           printer_powered_on: 'Printer is powered on',
           network_working: 'Network connection is working',
           web_accessible: 'Web interface is accessible in browser',
-          action_add: '➕ Add',
           action_edit: '✏️ Edit',
           action_test: '🔄 Test',
           action_sensors: '🌡️ Sensors',
           action_remove: '🗑️ Remove',
+          power: 'Power',
           power_on: 'Turn on power',
           power_off: 'Turn off power',
           confirm_remove: 'Remove printer',
@@ -555,14 +535,11 @@
           };
 
           if (tab.printer.hasPlug) {
-            const button = addButton(
-              'power',
-              `power-btn ${tab.powerOn ? 'power-on' : 'power-off'}`,
-              tab.powerOn ? '⚡' : '🔌',
-            );
-            button.title = tab.powerOn ? t('power_off') : t('power_on');
+            // Пока розетка не ответила, состояние неизвестно
+            if (tab.powerOn === undefined) addButton('power', 'btn-secondary', `🔌 ${t('power')}`);
+            else if (tab.powerOn) addButton('power', 'btn-danger', `🔌 ${t('power_off')}`);
+            else addButton('power', 'btn-success', `🔌 ${t('power_on')}`);
           }
-          addButton('add', 'btn-primary', t('action_add'));
           addButton('edit', 'btn-secondary', t('action_edit'));
           addButton('test', 'btn-warning', t('action_test'));
           if (!tab.isBambu) addButton('sensors', 'btn-info', t('action_sensors'));
@@ -677,14 +654,7 @@
           const printerIcon = printerData.type === 'bambu' ? '🎋' : '🖨️';
           tabElement.innerHTML = `
                     <span class="tab-name">${printerIcon} ${printerData.name}</span>
-                    <button class="tab-close">×</button>
                 `;
-
-          const closeButton = tabElement.querySelector('.tab-close');
-          closeButton.addEventListener('click', (e) => {
-            e.stopPropagation();
-            this.closeTab(tabId);
-          });
 
           tabElement.addEventListener('click', () => {
             this.focusTab(tabId);

@@ -105,6 +105,7 @@ header {
 
 .controls {
   display: flex;
+  width: 100%;
   gap: 12px;
   align-items: center;
   flex-wrap: wrap;
@@ -118,6 +119,8 @@ header {
   min-height: 40px;
   height: 40px;
   line-height: 1.4;
+  flex: none;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -147,9 +150,9 @@ header {
 }
 
 .counter.printing {
-  background: rgba(40, 167, 69, 0.2);
-  color: #5dff8f;
-  border: 2px solid rgba(40, 167, 69, 0.5);
+  background: rgba(30, 127, 224, 0.2);
+  color: #6cb6ff;
+  border: 2px solid rgba(30, 127, 224, 0.5);
 }
 
 .counter.offline {
@@ -159,9 +162,9 @@ header {
 }
 
 .counter.ready {
-  background: rgba(255, 193, 7, 0.2);
-  color: #ffd54f;
-  border: 2px solid rgba(255, 193, 7, 0.5);
+  background: rgba(40, 167, 69, 0.2);
+  color: #5dff8f;
+  border: 2px solid rgba(40, 167, 69, 0.5);
 }
 
 .counter.complete {
@@ -171,9 +174,9 @@ header {
 }
 
 .counter.paused {
-  background: rgba(220, 53, 69, 0.2);
-  color: #ff6b6b;
-  border: 2px solid rgba(220, 53, 69, 0.5);
+  background: rgba(255, 193, 7, 0.2);
+  color: #ffd54f;
+  border: 2px solid rgba(255, 193, 7, 0.5);
 }
 
 .counter.error {
@@ -651,6 +654,7 @@ header {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-left: auto;
 }
 
 .interval-selector label {
@@ -1255,6 +1259,16 @@ header {
   border-color: rgba(0, 136, 204, 0.7) !important;
 }
 
+.btn-send-print {
+  background: linear-gradient(135deg, #d9730d, #d84315) !important;
+  color: #fff !important;
+  border-color: #ff9800 !important;
+}
+
+.btn-send-print:hover {
+  background: linear-gradient(135deg, #ef8216, #e64a19) !important;
+}
+
 .btn-web-server {
   background: rgba(103, 58, 183, 0.2) !important;
   color: #7e57c2 !important;
@@ -1699,6 +1713,31 @@ body::after {
   border: 1px solid var(--border-color);
   color: var(--text-color);
   box-shadow: 0 2px 8px rgba(33, 150, 243, 0.1);
+}
+
+:root[data-theme='light'] .counter.printing {
+  color: #1565c0;
+  border-color: #1565c0;
+}
+
+:root[data-theme='light'] .counter.ready {
+  color: #2e7d32;
+  border-color: #2e7d32;
+}
+
+:root[data-theme='light'] .counter.paused {
+  color: #a86a00;
+  border-color: #a86a00;
+}
+
+:root[data-theme='light'] .counter.error {
+  color: #c62828;
+  border-color: #c62828;
+}
+
+:root[data-theme='light'] .counter.offline {
+  color: #616161;
+  border-color: #616161;
 }
 
 /* Кнопки в светлой теме */
@@ -2418,4 +2457,10 @@ textarea[data-has-saved='true']:not(:focus) {
 /* Стили для массовой печати в светлой теме */
 ::root[data-theme='light'] .mass-print-printer-item:hover {
   background: rgba(30, 58, 95, 0.08) !important;
+}
+
+/* ===== О ПРОГРАММЕ ===== */
+#aboutModal .modal-body a {
+  color: #4dabf7;
+  font-size: 0.85em;
 }

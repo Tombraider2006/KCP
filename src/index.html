@@ -120,12 +120,11 @@
             <h1>🖨️ 3D Printer Control Panel</h1>
           </div>
           <div class="printers-counter">
-            <span class="counter printing">🧊 <span id="count-printing">0</span></span>
-            <span class="counter offline">🔌 <span id="count-offline">0</span></span>
-            <span class="counter ready">✅ <span id="count-ready">0</span></span>
-            <span class="counter complete">🏁 <span id="count-complete">0</span></span>
-            <span class="counter paused">⏸️ <span id="count-paused">0</span></span>
-            <span class="counter error">🚫 <span id="count-error">0</span></span>
+            <span class="counter printing" data-i18n-title="counter_printing">🧊 <span id="count-printing">0</span></span>
+            <span class="counter offline" data-i18n-title="counter_offline">🔌 <span id="count-offline">0</span></span>
+            <span class="counter ready" data-i18n-title="counter_ready">✅ <span id="count-ready">0</span></span>
+            <span class="counter paused" data-i18n-title="counter_paused">⏸️ <span id="count-paused">0</span></span>
+            <span class="counter error" data-i18n-title="counter_error">🚫 <span id="count-error">0</span></span>
             <span
               class="counter theme-toggle"
               onclick="toggleTheme()"
@@ -137,14 +136,17 @@
           </div>
         </div>
         <div class="controls">
-          <button class="btn btn-secondary" onclick="testAllConnections()" data-i18n="test_all">
-            🔗 Test All Connections
+          <button class="btn btn-send-print" onclick="openMassPrintModal()">
+            🖨️ <span data-i18n="mass_print_btn">Send to Print</span>
           </button>
           <button class="btn btn-secondary" onclick="openAnalyticsModal()">
             📈 <span id="analyticsBtnText">Analytics</span>
           </button>
           <button class="btn btn-web-server" id="webServerBtn" onclick="toggleWebServerModal()">
             🌐 <span id="webServerBtnText" data-i18n="web_server_btn_text">Web Server</span>
+          </button>
+          <button class="btn btn-secondary" onclick="testAllConnections()" data-i18n="test_all">
+            🔗 Test All Connections
           </button>
           <div class="interval-selector">
             <label>Polling interval: </label>
@@ -1003,13 +1005,6 @@
               </button>
               <button
                 class="btn btn-secondary"
-                onclick="openMassPrintModal(); closeNetworkScanModal();"
-                style="background: linear-gradient(135deg, #ff9800, #ff5722); border-color: #ff9800"
-              >
-                🖨️ <span data-i18n="mass_print_btn">Send to Print</span>
-              </button>
-              <button
-                class="btn btn-secondary"
                 onclick="deleteAllPrinters()"
                 id="deleteAllBtn"
                 style="background: #d43f3a; border-color: #d43f3a"
@@ -1039,9 +1034,6 @@
               >
               <span id="exportHint" data-i18n="exportHint" style="padding: 4px"
                 >📤 Save config</span
-              >
-              <span id="massPrintHint" data-i18n="massPrintHint" style="padding: 4px"
-                >🖨️ Send files to printers</span
               >
               <span
                 id="deleteAllHint"
@@ -1817,19 +1809,19 @@
           <p style="font-size: 18px; margin: 0 0 15px 0"><strong id="aboutVersion"></strong></p>
           <p style="margin: 0 0 12px 0">
             <span id="aboutModified"></span><br />
-            <a href="#" onclick="openExternalUrl('https://github.com/Rodov/KCP'); return false" style="color: #4dabf7">github.com/Rodov/KCP</a>
+            <a href="#" onclick="openExternalUrl('https://github.com/Rodov/KCP'); return false">github.com/Rodov/KCP</a>
           </p>
           <p style="margin: 0 0 12px 0">
             <span id="aboutOriginal"></span><br />
-            <a href="#" onclick="openExternalUrl('https://github.com/Tombraider2006/KCP'); return false" style="color: #4dabf7">github.com/Tombraider2006/KCP</a>
+            <a href="#" onclick="openExternalUrl('https://github.com/Tombraider2006/KCP'); return false">github.com/Tombraider2006/KCP</a>
           </p>
           <p style="margin: 0 0 12px 0">
-            <span id="aboutDonationware"></span><br />
-            <a href="#" onclick="openExternalUrl('https://t.me/Tom_Tomich'); return false" style="color: #4dabf7">Tom Tomich — t.me/Tom_Tomich</a>
+            <span id="aboutDonationware"></span>
+            (<a href="#" onclick="openExternalUrl('https://github.com/Rodov/KCP/blob/main/LICENSE.md'); return false">LICENSE.md</a>).
           </p>
           <p style="margin: 0">
-            <span id="aboutTerms"></span><br />
-            <a href="#" id="aboutLicenseFile" onclick="openExternalUrl('https://github.com/Rodov/KCP/blob/main/LICENSE.md'); return false" style="color: #4dabf7"></a>
+            <span id="aboutSupport"></span><br />
+            <a href="#" onclick="openExternalUrl('https://t.me/Tom_Tomich'); return false">Tom Tomich — t.me/Tom_Tomich</a>
           </p>
           <div class="button-group" style="margin-top: 20px">
             <button class="btn btn-secondary" id="aboutClose" onclick="closeAboutModal()"></button>

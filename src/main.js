@@ -1590,6 +1590,7 @@ function createTabsWindow() {
 
   tabsWindow.on('closed', () => {
     tabsWindow = null;
+    [...printerTabs.keys()].forEach(stopCameraUpdates);
     printerTabs.clear();
   });
 
@@ -1962,10 +1963,11 @@ ipcMain.on('close-printer-tab', (event, printerId) => {
   }
 });
 
-// ОБРАБОТЧИК ДЛЯ ВОЗВРАТА НА ГЛАВНЫЙ ЭКРАН
+// ВОЗВРАТ НА ГЛАВНЫЙ ЭКРАН: окно принтера закрывается
 ipcMain.on('focus-main-window', (event) => {
   console.log('Focusing main window...');
   showMainWindow();
+  if (tabsWindow && !tabsWindow.isDestroyed()) tabsWindow.close();
 });
 
 ipcMain.handle('get-app-version', () => {

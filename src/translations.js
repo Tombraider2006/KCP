@@ -6,6 +6,11 @@ let BROWSER_LANGUAGE = 'en';
 const TRANSLATIONS = {
   ru: {
     // Статусы
+    counter_printing: 'Печатает',
+    counter_offline: 'Выключен или не в сети',
+    counter_ready: 'Свободен',
+    counter_paused: 'Пауза',
+    counter_error: 'Ошибка',
     ready: 'Готов',
     printing: 'Печатает',
     error: 'Ошибка',
@@ -720,7 +725,6 @@ const TRANSLATIONS = {
     mass_print_progress_title: 'Отправка файлов...',
     mass_print_success: 'Файлы успешно отправлены!',
     mass_print_error_msg: 'Ошибка отправки файлов',
-    massPrintHint: '🖨️ Отправить файлы на принтеры',
 
     // HMS Errors
     hms_errors: 'Ошибки HMS',
@@ -835,6 +839,11 @@ const TRANSLATIONS = {
   },
   en: {
     // Statuses
+    counter_printing: 'Printing',
+    counter_offline: 'Off or offline',
+    counter_ready: 'Idle',
+    counter_paused: 'Paused',
+    counter_error: 'Error',
     ready: 'Ready',
     printing: 'Printing',
     error: 'Error',
@@ -1477,7 +1486,6 @@ const TRANSLATIONS = {
     mass_print_progress_title: 'Sending files...',
     mass_print_success: 'Files sent successfully!',
     mass_print_error_msg: 'Error sending files',
-    massPrintHint: '🖨️ Send files to printers',
 
     // HMS Errors
     hms_errors: 'HMS Errors',

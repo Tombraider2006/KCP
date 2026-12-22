@@ -465,14 +465,12 @@ function updateInterfaceLanguage() {
     const printingCounter = counter.querySelector('.counter.printing');
     const offlineCounter = counter.querySelector('.counter.offline');
     const readyCounter = counter.querySelector('.counter.ready');
-    const completeCounter = counter.querySelector('.counter.complete');
     const pausedCounter = counter.querySelector('.counter.paused');
     const errorCounter = counter.querySelector('.counter.error');
 
     if (printingCounter) printingCounter.innerHTML = `🖨️ <span id="count-printing">0</span>`;
     if (offlineCounter) offlineCounter.innerHTML = `🔌 <span id="count-offline">0</span>`;
     if (readyCounter) readyCounter.innerHTML = `✅ <span id="count-ready">0</span>`;
-    if (completeCounter) completeCounter.innerHTML = `🏁 <span id="count-complete">0</span>`;
     if (pausedCounter) pausedCounter.innerHTML = `⏸️ <span id="count-paused">0</span>`;
     if (errorCounter) errorCounter.innerHTML = `🚫 <span id="count-error">0</span>`;
   }
@@ -642,9 +640,6 @@ function updateModalTranslations() {
   const massPrintBtn = document.querySelector('[data-i18n="mass_print_btn"]');
   if (massPrintBtn) massPrintBtn.textContent = t('mass_print_btn');
 
-  // Обновляем переводы для подсказки массовой печати
-  const massPrintHint = document.querySelector('[data-i18n="massPrintHint"]');
-  if (massPrintHint) massPrintHint.textContent = t('massPrintHint');
 
   // Обновляем кнопки в модальном окне сканирования
   const selectAllBtn = document.getElementById('selectAllBtnText');
@@ -2181,8 +2176,6 @@ function syncPrinterTabs() {
 
 // Кнопки над интерфейсом принтера (окно вкладок)
 async function handlePrinterTabAction(printerId, action, value) {
-  if (action === 'add') return startNetworkScan();
-
   const printer = printers.find((p) => String(p.id) === printerId);
   if (!printer) return;
 
@@ -2219,12 +2212,11 @@ async function openAboutModal() {
       ? 'Автор оригинальной программы — Tom Tomich (Tombraider2006):'
       : 'Original program by Tom Tomich (Tombraider2006):',
     aboutDonationware: ru
-      ? 'Shareware / Donationware: все функции доступны бесплатно, без ключей и ограничений. Если программа вам полезна, поддержите её автора:'
-      : 'Shareware / Donationware: every feature is free, with no keys or limits. If you find the program useful, please support its author:',
-    aboutTerms: ru
-      ? 'Для коммерческого использования нужна лицензия автора:'
-      : 'Commercial use requires a license from the author:',
-    aboutLicenseFile: ru ? 'Условия лицензии (LICENSE.md)' : 'License terms (LICENSE.md)',
+      ? 'Shareware / Donationware: все функции доступны бесплатно, без ключей и ограничений'
+      : 'Shareware / Donationware: every feature is free, with no keys or limits',
+    aboutSupport: ru
+      ? 'Если программа вам полезна или Вы используете ее на коммерческой основе, поддержите её автора:'
+      : 'If you find the program useful or use it commercially, please support its author:',
     aboutClose: ru ? 'Закрыть' : 'Close',
   };
   for (const [id, value] of Object.entries(text)) document.getElementById(id).textContent = value;
@@ -2273,21 +2265,21 @@ function updatePrintersCounter() {
     printing: 0,
     offline: 0,
     ready: 0,
-    complete: 0,
     paused: 0,
     error: 0,
   };
 
   printers.forEach((printer) => {
-    if (counts.hasOwnProperty(printer.status)) {
-      counts[printer.status]++;
+    // Печать закончена — принтер свободен; снята ли деталь, он не знает
+    const status = printer.status === 'complete' ? 'ready' : printer.status;
+    if (counts.hasOwnProperty(status)) {
+      counts[status]++;
     }
   });
 
   const printingElement = document.getElementById('count-printing');
   const offlineElement = document.getElementById('count-offline');
   const readyElement = document.getElementById('count-ready');
-  const completeElement = document.getElementById('count-complete');
   const pausedElement = document.getElementById('count-paused');
   const errorElement = document.getElementById('count-error');
 
@@ -2299,7 +2291,6 @@ function updatePrintersCounter() {
     window.electronAPI.diagnostics.updatePrinters(printers);
   }
   if (readyElement) readyElement.textContent = counts.ready;
-  if (completeElement) completeElement.textContent = counts.complete;
   if (pausedElement) pausedElement.textContent = counts.paused;
   if (errorElement) errorElement.textContent = counts.error;
 
@@ -8712,6 +8703,7 @@ function closeUpdateModal() {
 // Зелёная кнопка — есть новая версия, серая и неактивная — версия последняя
 function setUpdateDownloadButton(hasUpdate) {
   document.getElementById('updateDownloadBtn').disabled = !hasUpdate;
+  document.getElementById('updateLatestVersion').style.color = hasUpdate ? '#4caf50' : '#888';
   document.getElementById('updateDownloadText').dataset.i18n = hasUpdate
     ? 'update_download'
     : 'update_not_needed';
