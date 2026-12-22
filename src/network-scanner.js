@@ -57,6 +57,13 @@ function generateIPRange(baseIP, netmask) {
     }
   }
 
+  // Другие маски (например, 255.0.0.0) - только своя подсеть /24
+  else {
+    for (let i = 1; i < 255; i++) {
+      ips.push(`${parts[0]}.${parts[1]}.${parts[2]}.${i}`);
+    }
+  }
+
   return ips;
 }
 
@@ -93,6 +100,17 @@ function checkKlipper(ip, port = 7125, timeout = 2000) {
               port: port,
               name: hostname || `Klipper (${ip})`,
               info: result.result,
+            });
+          } else if (result.error?.code && result.error?.message) {
+            // Moonraker отвечает ошибкой, но это принтер: 401 - нужен пароль,
+            // 503 - Klipper ещё не запущен
+            resolve({
+              found: true,
+              type: 'klipper',
+              ip: ip,
+              port: port,
+              name: `Klipper (${ip})`,
+              authRequired: res.statusCode === 401 || res.statusCode === 403,
             });
           } else {
             resolve({ found: false });

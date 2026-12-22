@@ -1,6 +1,8 @@
 /** Проверка новых версий в GitHub Releases. */
 
-const LATEST_RELEASE_URL = 'https://api.github.com/repos/Rodov/KCP/releases/latest';
+// Обычная страница, а не api.github.com: у API лимит 60 запросов в час на внешний IP,
+// и при его исчерпании (в том числе соседями по сети) он отвечает 403.
+const LATEST_RELEASE_URL = 'https://github.com/Rodov/KCP/releases/latest';
 const REQUEST_TIMEOUT = 10000;
 
 /** @returns {boolean} true, если версия a новее версии b */
@@ -15,29 +17,23 @@ export function isNewerVersion(a, b) {
 }
 
 /**
+ * Страница последнего релиза перенаправляет на .../releases/tag/vX.Y.Z — оттуда и версия.
  * Если проверить не удалось, выбрасывает ошибку: сбой сети — не «обновлений нет».
  */
 export async function checkForUpdates(currentVersion) {
   const response = await fetch(LATEST_RELEASE_URL, {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': '3D-Printer-Control-Panel' },
+    method: 'HEAD',
+    redirect: 'manual',
     signal: AbortSignal.timeout(REQUEST_TIMEOUT),
   });
-  if (!response.ok) throw new Error(`GitHub: HTTP ${response.status}`);
-
-  const release = await response.json();
-  const latestVersion = String(release.tag_name || '').replace(/^v/, '');
-  if (!/^\d+(\.\d+)*$/.test(latestVersion)) {
-    throw new Error(`GitHub: unexpected version "${release.tag_name}"`);
-  }
-  if (!isNewerVersion(latestVersion, currentVersion)) return { hasUpdate: false, currentVersion };
+  const releaseUrl = response.headers.get('location') || '';
+  const latestVersion = releaseUrl.match(/\/releases\/tag\/v?(\d+(?:\.\d+)*)$/)?.[1];
+  if (!latestVersion) throw new Error(`GitHub: HTTP ${response.status}`);
 
   return {
-    hasUpdate: true,
+    hasUpdate: isNewerVersion(latestVersion, currentVersion),
     latestVersion,
     currentVersion,
-    releaseUrl: release.html_url,
-    releaseNotes: release.body,
-    releaseName: release.name,
-    publishedAt: release.published_at,
+    releaseUrl,
   };
 }

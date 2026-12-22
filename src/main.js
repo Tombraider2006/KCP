@@ -581,9 +581,7 @@ function createApplicationMenu() {
           label: isRussian
             ? 'О программе 3D Printer Control Panel'
             : 'About 3D Printer Control Panel',
-          click: () => {
-            shell.openExternal('https://github.com/Tombraider2006/KCP');
-          },
+          click: () => showAboutDialog(isRussian),
         },
       ],
     },
@@ -591,6 +589,28 @@ function createApplicationMenu() {
 
   const menu = Menu.buildFromTemplate(template);
   Menu.setApplicationMenu(menu);
+}
+
+async function showAboutDialog(isRussian) {
+  const links = [
+    'https://github.com/Rodov/KCP',
+    'https://github.com/Tombraider2006/KCP',
+  ];
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: 'info',
+    title: isRussian ? 'О программе' : 'About',
+    message: `3D Printer Control Panel ${APP_VERSION}`,
+    detail: isRussian
+      ? `Неофициальная доработанная версия (Rodov) на основе 1.6.54.\n${links[0]}\n\nАвтор оригинальной программы: Tom Tomich (Tombraider2006).\n${links[1]}\n\nТолько для некоммерческого использования.`
+      : `Unofficial modified version (Rodov) based on 1.6.54.\n${links[0]}\n\nOriginal program by Tom Tomich (Tombraider2006).\n${links[1]}\n\nNon-commercial use only.`,
+    buttons: isRussian
+      ? ['Доработанная версия', 'Оригинал', 'Закрыть']
+      : ['Modified version', 'Original', 'Close'],
+    defaultId: 2,
+    cancelId: 2,
+    noLink: true,
+  });
+  if (links[response]) shell.openExternal(links[response]);
 }
 
 function showTelegramHelp(isRussian) {

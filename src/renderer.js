@@ -7115,6 +7115,9 @@ function displayScanResults(scanResults) {
       if (printer.webPort) {
         detailsHTML += `, Web: ${printer.webPort}`;
       }
+      if (printer.authRequired) {
+        detailsHTML += ` <span style="color: #888;">(${currentLang === 'ru' ? 'нужны логин и пароль' : 'login and password required'})</span>`;
+      }
     } else {
       detailsHTML += ` <span style="color: #888;">(${t('requires_credentials') || 'requires access code & serial'})</span>`;
     }
