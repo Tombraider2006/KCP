@@ -253,35 +253,70 @@ header {
   pointer-events: auto;
 }
 
-/* ===== ЦВЕТА СТАТУСОВ (СВЕЧЕНИЕ) ===== */
-.printer-card.ready {
-  border-color: rgba(255, 193, 7, 0.6);
-  box-shadow: 0 4px 20px rgba(255, 193, 7, 0.3);
-}
-
+/* ===== ЦВЕТА СТАТУСОВ: те же, что у счётчиков вверху и у значка возле часов ===== */
 .printer-card.printing {
-  border-color: rgba(40, 167, 69, 0.6);
-  box-shadow: 0 4px 20px rgba(40, 167, 69, 0.3);
+  --status-rgb: 30, 127, 224;
+  --status-text: #6cb6ff;
+  --status-text-light: #1565c0;
+  --status-badge: #1976d2;
 }
 
-.printer-card.error {
-  border-color: rgba(220, 53, 69, 0.6);
-  box-shadow: 0 4px 20px rgba(220, 53, 69, 0.3);
-}
-
-.printer-card.offline {
-  border-color: rgba(108, 117, 125, 0.6);
-  box-shadow: 0 4px 20px rgba(108, 117, 125, 0.2);
+/* Печать закончена — принтер свободен */
+.printer-card.ready,
+.printer-card.complete {
+  --status-rgb: 40, 167, 69;
+  --status-text: #5dff8f;
+  --status-text-light: #2e7d32;
+  --status-badge: #2e7d32;
 }
 
 .printer-card.paused {
-  border-color: rgba(220, 53, 69, 0.6);
-  box-shadow: 0 4px 20px rgba(220, 53, 69, 0.3);
+  --status-rgb: 255, 193, 7;
+  --status-text: #ffd54f;
+  --status-text-light: #8a5a00;
+  --status-badge: #ffc107;
 }
 
-.printer-card.complete {
-  border-color: rgba(220, 53, 69, 0.6);
-  box-shadow: 0 4px 20px rgba(220, 53, 69, 0.3);
+.printer-card.error {
+  --status-rgb: 220, 53, 69;
+  --status-text: #ff6b6b;
+  --status-text-light: #c62828;
+  --status-badge: #c62828;
+}
+
+.printer-card.offline {
+  --status-rgb: 108, 117, 125;
+  --status-text: #9aa5b1;
+  --status-text-light: #616161;
+  --status-badge: #5f6b76;
+}
+
+.printer-card.printing,
+.printer-card.ready,
+.printer-card.complete,
+.printer-card.paused,
+.printer-card.error,
+.printer-card.offline {
+  border-color: rgba(var(--status-rgb), 0.6);
+  box-shadow: 0 4px 20px rgba(var(--status-rgb), 0.3);
+}
+
+.printer-card .printer-status {
+  background: var(--status-badge) !important;
+  border-color: var(--status-badge);
+  color: #fff !important;
+}
+
+.printer-card .printer-status.status-paused {
+  color: #212121 !important;
+}
+
+.printer-card .printer-status.status-paused::before {
+  content: '❚❚ ';
+}
+
+.printer-card .printer-status.status-error::before {
+  content: '! ';
 }
 
 .badge.badge-inactive {
@@ -295,75 +330,31 @@ header {
 }
 
 /* ===== АНИМАЦИИ МИГАНИЯ ===== */
-.printer-card.blinking-red {
-  animation: blinkRedBackground 1.5s infinite;
+.printer-card.printing {
+  animation: blinkStatus 2s infinite;
 }
 
-@keyframes blinkRedBackground {
-  0%,
-  100% {
-    background: rgba(10, 22, 40, 0.7);
-    box-shadow: 0 4px 20px rgba(220, 53, 69, 0.4);
-    border-color: rgba(220, 53, 69, 0.6);
-  }
+.printer-card.ready,
+.printer-card.complete {
+  animation: blinkStatus 3s infinite;
+}
+
+.printer-card.paused,
+.printer-card.error {
+  animation: blinkStatus 1.5s infinite;
+}
+
+@keyframes blinkStatus {
   50% {
-    background: rgba(220, 53, 69, 0.15);
-    box-shadow: 0 8px 40px rgba(220, 53, 69, 0.7);
-    border-color: rgba(220, 53, 69, 0.9);
-  }
-}
-
-.printer-card.blinking-green {
-  animation: blinkGreenBackground 2s infinite;
-}
-
-@keyframes blinkGreenBackground {
-  0%,
-  100% {
-    background: rgba(10, 22, 40, 0.7);
-    box-shadow: 0 4px 20px rgba(40, 167, 69, 0.3);
-    border-color: rgba(40, 167, 69, 0.6);
-  }
-  50% {
-    background: rgba(40, 167, 69, 0.1);
-    box-shadow: 0 8px 30px rgba(40, 167, 69, 0.5);
-    border-color: rgba(40, 167, 69, 0.8);
-  }
-}
-
-.printer-card.blinking-yellow {
-  animation: blinkYellowBackground 3s infinite;
-}
-
-@keyframes blinkYellowBackground {
-  0%,
-  100% {
-    background: rgba(10, 22, 40, 0.7);
-    box-shadow: 0 4px 20px rgba(255, 193, 7, 0.3);
-    border-color: rgba(255, 193, 7, 0.6);
-  }
-  50% {
-    background: rgba(255, 193, 7, 0.1);
-    box-shadow: 0 8px 30px rgba(255, 193, 7, 0.5);
-    border-color: rgba(255, 193, 7, 0.8);
+    background: rgba(var(--status-rgb), 0.12);
+    box-shadow: 0 8px 35px rgba(var(--status-rgb), 0.6);
+    border-color: rgba(var(--status-rgb), 0.9);
   }
 }
 
 .progress-100-animation {
-  animation: blinkBlue 0.8s infinite;
+  animation: pulse 0.8s infinite;
   font-weight: bold;
-}
-
-@keyframes blinkBlue {
-  0%,
-  100% {
-    color: #4dabf7;
-    text-shadow: 0 0 10px rgba(77, 171, 247, 0.5);
-  }
-  50% {
-    color: #00d4ff;
-    text-shadow: 0 0 20px rgba(0, 212, 255, 0.8);
-  }
 }
 
 /* ===== ЗАГОЛОВОК КАРТОЧКИ ===== */
@@ -500,12 +491,11 @@ header {
   font-size: clamp(34px, 9cqw, 76px);
   font-weight: bold;
   line-height: 1;
-  color: #5dff8f;
-  text-shadow: 0 0 10px rgba(93, 255, 143, 0.5);
+  color: var(--status-text);
+  text-shadow: 0 0 10px rgba(var(--status-rgb), 0.5);
 }
 
 .printer-card.offline .progress-text-large {
-  color: #7b8794;
   text-shadow: none;
 }
 
@@ -1817,59 +1807,6 @@ body::after {
   box-shadow: none !important;
 }
 
-/* Светлое мигание с цветными границами */
-:root[data-theme='light'] .printer-card.blinking-red {
-  animation: blinkRedBackgroundLight 1.5s infinite !important;
-  border-left: 4px solid #f44336 !important;
-}
-
-:root[data-theme='light'] .printer-card.blinking-green {
-  animation: blinkGreenBackgroundLight 2s infinite !important;
-  border-left: 4px solid #4caf50 !important;
-}
-
-:root[data-theme='light'] .printer-card.blinking-yellow {
-  animation: blinkYellowBackgroundLight 3s infinite !important;
-  border-left: 4px solid #ff9800 !important;
-}
-
-/* Анимации для светлой темы - яркие */
-@keyframes blinkRedBackgroundLight {
-  0%,
-  100% {
-    background: rgba(255, 205, 210, 0.85);
-    box-shadow: 0 4px 20px rgba(244, 67, 54, 0.4);
-  }
-  50% {
-    background: rgba(255, 138, 128, 0.9);
-    box-shadow: 0 8px 40px rgba(244, 67, 54, 0.6);
-  }
-}
-
-@keyframes blinkGreenBackgroundLight {
-  0%,
-  100% {
-    background: rgba(200, 230, 201, 0.85);
-    box-shadow: 0 4px 20px rgba(76, 175, 80, 0.4);
-  }
-  50% {
-    background: rgba(165, 214, 167, 0.9);
-    box-shadow: 0 8px 40px rgba(76, 175, 80, 0.6);
-  }
-}
-
-@keyframes blinkYellowBackgroundLight {
-  0%,
-  100% {
-    background: rgba(255, 224, 130, 0.85);
-    box-shadow: 0 4px 20px rgba(255, 152, 0, 0.4);
-  }
-  50% {
-    background: rgba(255, 213, 79, 0.9);
-    box-shadow: 0 8px 40px rgba(255, 152, 0, 0.6);
-  }
-}
-
 /* Цветовая индикация статусов в светлой теме */
 :root[data-theme='light'] .printer-card {
   border-left: 4px solid rgba(100, 180, 240, 0.4) !important;
@@ -1880,34 +1817,21 @@ body::after {
   color: #1e3a5f !important;
 }
 
-/* Ready - яркий жёлтый фон (standby, готов к печати) */
-:root[data-theme='light'] .printer-card.ready {
-  border-left: 4px solid #ff9800 !important;
-  background: rgba(255, 224, 130, 0.85) !important;
-  box-shadow: 0 4px 20px rgba(255, 152, 0, 0.4) !important;
-}
-
-/* Printing - яркий зелёный фон (активная печать) */
-:root[data-theme='light'] .printer-card.printing {
-  border-left: 4px solid #4caf50 !important;
-  background: rgba(200, 230, 201, 0.85) !important;
-  box-shadow: 0 4px 20px rgba(76, 175, 80, 0.4) !important;
-}
-
-/* Paused, Error, Complete - яркий красный фон (требует внимания) */
+:root[data-theme='light'] .printer-card.printing,
+:root[data-theme='light'] .printer-card.ready,
+:root[data-theme='light'] .printer-card.complete,
 :root[data-theme='light'] .printer-card.paused,
 :root[data-theme='light'] .printer-card.error,
-:root[data-theme='light'] .printer-card.complete {
-  border-left: 4px solid #f44336 !important;
-  background: rgba(255, 205, 210, 0.85) !important;
-  box-shadow: 0 4px 20px rgba(244, 67, 54, 0.4) !important;
+:root[data-theme='light'] .printer-card.offline {
+  border-left: 4px solid rgb(var(--status-rgb)) !important;
+  background:
+    linear-gradient(rgba(var(--status-rgb), 0.18), rgba(var(--status-rgb), 0.18)),
+    rgba(255, 255, 255, 0.85) !important;
 }
 
-/* Offline - серый фон */
-:root[data-theme='light'] .printer-card.offline {
-  border-left: 4px solid #757575 !important;
-  background: rgba(224, 224, 224, 0.8) !important;
-  box-shadow: 0 4px 16px rgba(117, 117, 117, 0.25) !important;
+:root[data-theme='light'] .printer-card .progress-text-large {
+  color: var(--status-text-light);
+  text-shadow: none;
 }
 
 /* Input поля в светлой теме */

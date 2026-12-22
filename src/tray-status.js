@@ -12,10 +12,10 @@ const TRAY_TOOLTIP_LIMIT = 127; // ограничение Windows
 const TRAY_STATUSES = ['error', 'paused', 'complete', 'printing', 'ready', 'offline'];
 const TRAY_COLORS = {
   error: '#dc3545',
-  paused: '#fd7e14',
+  paused: '#ffc107',
   complete: '#28a745',
   printing: '#28a745', // кайма; заполнение — TRAY_PROGRESS_COLOR
-  ready: '#e0a800',
+  ready: '#28a745',
   offline: '#6c757d',
 };
 const TRAY_PROGRESS_COLOR = '#1e7fe0';
@@ -174,7 +174,7 @@ function getTrayTooltip(states, lang) {
   return lines[0].slice(0, TRAY_TOOLTIP_LIMIT);
 }
 
-/** Рисует значок: цветной круг со знаком состояния; у печати белый круг заполняется синим. */
+/** Рисует значок: круг цвета состояния, у паузы «||», у ошибки «!»; у печати белый круг заполняется синим. */
 function drawTrayIcon(state, size) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -194,7 +194,7 @@ function drawTrayIcon(state, size) {
   c.fillStyle = TRAY_COLORS[state.status];
   circle(7.75);
   c.fill();
-  c.fillStyle = c.strokeStyle = '#ffffff';
+  c.fillStyle = c.strokeStyle = state.status === 'paused' ? '#212121' : '#ffffff';
   c.lineWidth = 2;
   c.lineCap = c.lineJoin = 'round';
 
@@ -218,15 +218,7 @@ function drawTrayIcon(state, size) {
       c.arc(8, 11.9, 1.2, 0, Math.PI * 2);
       c.fill();
       break;
-    case 'complete':
-      break; // просто зелёный круг
-    case 'ready':
-      circle(2.6);
-      c.fill();
-      break;
-    default:
-      line([5.5, 5.5], [10.5, 10.5]);
-      line([10.5, 5.5], [5.5, 10.5]);
+    // complete, ready — просто зелёный круг, offline — серый
   }
   return canvas.toDataURL('image/png');
 }

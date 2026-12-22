@@ -5051,15 +5051,9 @@ function updatePrinterDisplay(printer) {
     ipElement.textContent = printer.ip;
   }
 
-  printerElement.classList.remove('blinking-red', 'blinking-green', 'blinking-yellow');
-
-  if (printer.status === 'paused' || printer.status === 'error' || printer.status === 'complete') {
-    printerElement.classList.add('blinking-red');
-  } else if (printer.status === 'printing') {
-    printerElement.classList.add('blinking-green');
-  } else if (printer.status === 'ready') {
-    printerElement.classList.add('blinking-yellow');
-  }
+  // Цвет карточки, метки и процента задаёт класс состояния
+  printerElement.classList.remove('printing', 'ready', 'complete', 'paused', 'error', 'offline');
+  printerElement.classList.add(printer.status || 'offline');
 }
 
 function getStatusText(status) {
