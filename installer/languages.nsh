@@ -2,7 +2,8 @@
 ; стирает её целиком (стандартный деинсталлятор удаляет всю папку программы).
 ;
 ; Перед установкой новой версии запускается деинсталлятор старой, и он удаляет папку
-; программы. Поэтому установщик заранее копирует languages, а в конце возвращает файлы.
+; программы. Поэтому установщик заранее копирует languages, а в конце возвращает
+; файлы, которых нет в новой версии. Остальные (ru.txt, en.txt) заменяются новыми.
 
 !macro backupLanguages ROOT_KEY
   ReadRegStr $R0 ${ROOT_KEY} "${INSTALL_REGISTRY_KEY}" InstallLocation
@@ -25,21 +26,17 @@
 !macro customInstall
   Push $R0
   Push $R1
-  Push $R2
   CreateDirectory "$INSTDIR\languages"
+  ; Копии, которые создавала версия 1.6.68
+  Delete "$PLUGINSDIR\user-languages\_old_ru.txt"
+  Delete "$PLUGINSDIR\user-languages\_old_en.txt"
   FindFirst $R0 $R1 "$PLUGINSDIR\user-languages\*.*"
   ${doWhile} $R1 != ""
     ${if} $R1 != "."
     ${andIf} $R1 != ".."
       ${if} ${FileExists} "$PLUGINSDIR\user-languages\$R1\*.*"
         CopyFiles /SILENT "$PLUGINSDIR\user-languages\$R1" "$INSTDIR\languages"
-      ${elseIf} ${FileExists} "$INSTDIR\languages\$R1"
-        ; Такой файл есть в новой версии (ru.txt, en.txt): прежний остаётся рядом как _old_…
-        StrCpy $R2 $R1 5
-        ${if} $R2 != "_old_"
-          CopyFiles /SILENT "$PLUGINSDIR\user-languages\$R1" "$INSTDIR\languages\_old_$R1"
-        ${endIf}
-      ${else}
+      ${elseIfNot} ${FileExists} "$INSTDIR\languages\$R1"
         CopyFiles /SILENT "$PLUGINSDIR\user-languages\$R1" "$INSTDIR\languages\$R1"
       ${endIf}
     ${endIf}
@@ -47,7 +44,6 @@
   ${loop}
   FindClose $R0
   ClearErrors
-  Pop $R2
   Pop $R1
   Pop $R0
 !macroend

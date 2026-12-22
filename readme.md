@@ -6,7 +6,7 @@
 
 **[🇷🇺 Русский](README.md)** | **[🇬🇧 English](docs/README_EN.md)**
 
-![3D Printer Control Panel](https://img.shields.io/badge/Версия-1.6.68-blue.svg)
+![3D Printer Control Panel](https://img.shields.io/badge/Версия-1.6.69-blue.svg)
 ![Electron](https://img.shields.io/badge/Electron-22.0+-green.svg)
 ![Node.js](https://img.shields.io/badge/Node.js-14.0+-green.svg)
 ![Платформа](https://img.shields.io/badge/Платформа-Windows%20%7C%20Linux%20%7C%20Mac-lightgrey.svg)

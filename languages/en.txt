@@ -4,8 +4,8 @@
 #   1. In the program: Language menu → "Your own localization…" → languages folder link.
 #   2. Copy en.txt or ru.txt under a new name, for example de.txt. If Windows does not
 #      let you save in this folder, edit the copy on your desktop and then move it into
-#      the folder. Do not change en.txt and ru.txt themselves: updates replace them
-#      (the previous ones stay next to them as _old_en.txt and _old_ru.txt).
+#      the folder. Do not change en.txt and ru.txt themselves: program updates
+#      overwrite them. Files with other names are kept.
 #   3. Put your language code and name in the two lines below and translate the text
 #      to the right of "=". Do not change anything to the left of "=".
 #   4. Restart the program: the language appears in the Language menu.
