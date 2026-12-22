@@ -1,3 +1,17 @@
+> **Доработанная версия Rodov — Shareware / Donationware**
+>
+> Программа распространяется бесплатно: все функции доступны без ключей и ограничений. Поддержать автора, Tom Tomich, можно по желанию: https://t.me/Tom_Tomich
+>
+> Для коммерческого использования нужна лицензия автора, условия и контакты ниже.
+>
+> **Modified version by Rodov — Shareware / Donationware**
+>
+> The program is distributed free of charge, with every feature available and no keys or limits. Donations to the author, Tom Tomich, are voluntary: https://t.me/Tom_Tomich
+>
+> Commercial use requires a license from the author, see the terms and contacts below.
+
+---
+
 # Лицензия на программное обеспечение "3D Printer Control Panel"
 
 **Copyright (c) 2025 Tom Tomich. Все права защищены.**
