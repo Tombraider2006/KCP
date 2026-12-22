@@ -200,7 +200,6 @@
 
           if (result.success) {
             await log(`📊 Found ${result.summary.printersCount} printers`);
-            await log(`🔑 License: ${result.summary.hasLicense ? 'Present' : 'None'}`);
             await log(`📈 Analytics: ${result.summary.hasAnalytics ? 'Present' : 'None'}`);
             await log(`🏷️ Data version: ${result.summary.dataVersion}`);
 

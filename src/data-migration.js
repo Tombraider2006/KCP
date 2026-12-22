@@ -61,11 +61,6 @@ export class DataMigration {
         issues.push('printers: not an array');
       }
 
-      const license = this.store.get('license');
-      if (license && typeof license !== 'object') {
-        issues.push('license: invalid format');
-      }
-
       const analytics = this.store.get('analytics');
       if (analytics && typeof analytics !== 'object') {
         issues.push('analytics: invalid format');
@@ -98,12 +93,6 @@ export class DataMigration {
       if (!Array.isArray(printers)) {
         this.store.set('printers', []);
         this.log('🧹 Cleaned corrupted printers array');
-      }
-
-      const license = this.store.get('license');
-      if (license && typeof license !== 'object') {
-        this.store.delete('license');
-        this.log('🧹 Cleaned corrupted license data');
       }
 
       const analytics = this.store.get('analytics');
@@ -150,7 +139,6 @@ export class DataMigration {
           type: printer.type || 'klipper',
           order: typeof printer.order === 'number' ? printer.order : 0,
           addedAt: printer.addedAt || Date.now(),
-          licenseDisabled: printer.licenseDisabled || false,
         };
 
         // Очищаем недопустимые поля
@@ -162,7 +150,6 @@ export class DataMigration {
           'type',
           'order',
           'addedAt',
-          'licenseDisabled',
           'tuyaDeviceId',
           'haEntityId',
           'autoShutdownEnabled',
@@ -188,49 +175,6 @@ export class DataMigration {
       return true;
     } catch (error) {
       this.log(`❌ Printer migration failed: ${error.message}`);
-      return false;
-    }
-  }
-
-  /**
-   * Мигрировать лицензионные данные
-   */
-  migrateLicense() {
-    try {
-      const license = this.store.get('license');
-      if (!license) {
-        // Создаем FREE лицензию по умолчанию
-        const defaultLicense = {
-          key: null,
-          plan: 'FREE',
-          status: 'ACTIVE',
-          printerLimit: 10,
-          activatedAt: Date.now(),
-          expiresAt: null,
-          lastOnlineCheck: Date.now(),
-        };
-        this.store.set('license', defaultLicense);
-        this.log('✅ Created default FREE license');
-        return true;
-      }
-
-      // Валидируем существующую лицензию
-      const cleanLicense = {
-        key: license.key || null,
-        plan: license.plan || 'FREE',
-        status: license.status || 'ACTIVE',
-        printerLimit: typeof license.printerLimit === 'number' ? license.printerLimit : 10,
-        activatedAt: typeof license.activatedAt === 'number' ? license.activatedAt : Date.now(),
-        expiresAt: license.expiresAt || null,
-        lastOnlineCheck:
-          typeof license.lastOnlineCheck === 'number' ? license.lastOnlineCheck : Date.now(),
-      };
-
-      this.store.set('license', cleanLicense);
-      this.log('✅ Migrated license data');
-      return true;
-    } catch (error) {
-      this.log(`❌ License migration failed: ${error.message}`);
       return false;
     }
   }
@@ -301,7 +245,6 @@ export class DataMigration {
 
     // 4. Мигрируем данные
     this.migratePrinters();
-    this.migrateLicense();
     this.migrateAnalytics();
 
     // 5. Устанавливаем версию

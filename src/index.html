@@ -18,7 +18,7 @@
       1.1 Application Header (137-181)
           - Title and version display (140-142)
           - Printer status counters (143-153)
-          - Control buttons: Manage, Test, Telegram, Smart Plugs, Analytics, Web Server, Licensing (155-166)
+          - Control buttons: Manage, Test, Telegram, Smart Plugs, Analytics, Web Server
           - Polling interval selector (167-179)
       1.2 Main Content (183-198)
           - Printer Status section (184-187)
@@ -96,30 +96,17 @@
     DOMAIN 9: POWER & CONFIRMATION MODALS (Lines 1216-1413)
       9.1 Power Off Confirmation Modal (1216-1244)
           - Shutdown confirmation
-      9.2 Licensing Modal (1246-1413)
-          - License tabs: Plans | Activation
-          - Free/Trial/Standard/Professional plans
-          - Activate license section
-          - Upgrade/Prolong options
-          - Days remaining display
     
     DOMAIN 10: BATCH OPERATIONS MODALS (Lines 1414-1619)
       10.1 Mass Print Modal (1414-1500)
           - File selection
           - Printer selection
           - Batch print controls
-      10.2 Contact Method Modal (1502-1560)
-          - Telegram or Email selection
-          - Plan selection
-      10.3 Email Request Modal (1562-1619)
-          - Email composition
-          - Copy to clipboard
     
     DOMAIN 11: SCRIPTS & EXTERNAL DEPENDENCIES (Lines 1620-1628)
       11.1 Chart.js Library (1621)
       11.2 Application Modules (1623-1626)
           - translations.js
-          - licensing-ui.js
           - mass-print-manager.js
           - renderer.js
     
@@ -150,17 +137,8 @@
           </div>
         </div>
         <div class="controls">
-          <button class="btn btn-primary" onclick="startNetworkScan()">
-            🔧 <span id="managePrintersBtnText">Manage Printers</span>
-          </button>
           <button class="btn btn-secondary" onclick="testAllConnections()" data-i18n="test_all">
             🔗 Test All Connections
-          </button>
-          <button class="btn btn-telegram" onclick="openTelegramSettingsModal()">
-            🤖 Telegram
-          </button>
-          <button class="btn btn-tuya" onclick="openSmartPlugsModal()">
-            🔌 <span data-i18n="smart_plugs">Smart Plugs</span>
           </button>
           <button class="btn btn-secondary" onclick="openAnalyticsModal()">
             📈 <span id="analyticsBtnText">Analytics</span>
@@ -1818,10 +1796,10 @@
           ></div>
           <div class="button-group" style="margin-top: 20px">
             <button class="btn btn-secondary" onclick="closeUpdateModal()">
-              <span data-i18n="update_later">Later</span>
+              <span id="updateLaterText" data-i18n="update_later">Later</span>
             </button>
-            <button class="btn btn-primary" onclick="downloadUpdate()" style="background: #4caf50">
-              📥 <span data-i18n="update_download">Download Update</span>
+            <button class="btn" id="updateDownloadBtn" onclick="downloadUpdate()">
+              <span id="updateDownloadText" data-i18n="update_download">Download Update</span>
             </button>
           </div>
         </div>
@@ -1836,8 +1814,7 @@
           <span class="close" onclick="closeAboutModal()">&times;</span>
         </div>
         <div class="modal-body" style="line-height: 1.6">
-          <p style="font-size: 18px; margin: 0 0 15px 0"><strong id="aboutVersion"></strong><br />
-            <a href="#" id="aboutUpdates" onclick="closeAboutModal(); manualCheckForUpdates(); return false" style="color: #4dabf7; font-size: 14px"></a></p>
+          <p style="font-size: 18px; margin: 0 0 15px 0"><strong id="aboutVersion"></strong></p>
           <p style="margin: 0 0 12px 0">
             <span id="aboutModified"></span><br />
             <a href="#" onclick="openExternalUrl('https://github.com/Rodov/KCP'); return false" style="color: #4dabf7">github.com/Rodov/KCP</a>
@@ -1846,10 +1823,13 @@
             <span id="aboutOriginal"></span><br />
             <a href="#" onclick="openExternalUrl('https://github.com/Tombraider2006/KCP'); return false" style="color: #4dabf7">github.com/Tombraider2006/KCP</a>
           </p>
+          <p style="margin: 0 0 12px 0">
+            <span id="aboutDonationware"></span><br />
+            <a href="#" onclick="openExternalUrl('https://t.me/Tom_Tomich'); return false" style="color: #4dabf7">Tom Tomich — t.me/Tom_Tomich</a>
+          </p>
           <p style="margin: 0">
             <span id="aboutTerms"></span><br />
-            <a href="#" id="aboutLicenseFile" onclick="openExternalUrl('https://github.com/Rodov/KCP/blob/main/LICENSE.md'); return false" style="color: #4dabf7"></a><br />
-            <a href="#" id="aboutLicenseKey" onclick="closeAboutModal(); openLicensingModal(); return false" style="color: #4dabf7"></a>
+            <a href="#" id="aboutLicenseFile" onclick="openExternalUrl('https://github.com/Rodov/KCP/blob/main/LICENSE.md'); return false" style="color: #4dabf7"></a>
           </p>
           <div class="button-group" style="margin-top: 20px">
             <button class="btn btn-secondary" id="aboutClose" onclick="closeAboutModal()"></button>
@@ -1891,340 +1871,6 @@
               style="background: #ff6b6b; color: white"
             >
               🔌 <span data-i18n="power_off_confirm_btn">Turn Off</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- ============================================================================ -->
-    <!-- LICENSING MODAL -->
-    <!-- ============================================================================ -->
-    <div id="licensingModal" class="modal">
-      <div class="modal-content" style="max-width: 1000px">
-        <div class="modal-header">
-          <h2 data-i18n="licensing_title">🔐 Лицензирование 3DCP</h2>
-          <span class="close" onclick="closeLicensingModal()">&times;</span>
-        </div>
-        <div class="modal-body">
-          <!-- Текущий статус лицензии -->
-          <div
-            id="licenseStatusBlock"
-            style="
-              padding: 15px;
-              border-radius: 8px;
-              margin-bottom: 20px;
-              background: rgba(0, 212, 255, 0.1);
-              border: 1px solid rgba(0, 212, 255, 0.3);
-            "
-          >
-            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px">
-              <span id="licenseStatusIcon" style="font-size: 24px">🆓</span>
-              <div>
-                <h3
-                  id="licenseStatusTitle"
-                  style="margin: 0; color: #00d4ff"
-                  data-i18n="license_status_free_title"
-                >
-                  FREE версия
-                </h3>
-                <p
-                  id="licenseStatusMessage"
-                  style="margin: 5px 0 0 0; color: #b0b0b0; font-size: 14px"
-                  data-i18n="license_status_free_message"
-                >
-                  До {limit} принтеров - бесплатно
-                </p>
-              </div>
-            </div>
-            <div
-              id="licenseHwidBlock"
-              style="
-                margin-top: 15px;
-                padding-top: 15px;
-                border-top: 1px solid rgba(255, 255, 255, 0.1);
-              "
-            >
-              <p style="margin: 0; font-size: 12px; color: #888" data-i18n="license_hwid_label">
-                Hardware ID:
-              </p>
-              <div style="display: flex; gap: 10px; align-items: center; margin-top: 5px">
-                <code
-                  id="licenseHwid"
-                  style="
-                    flex: 1;
-                    padding: 8px;
-                    background: rgba(0, 0, 0, 0.3);
-                    border-radius: 4px;
-                    font-size: 11px;
-                    color: #00d4ff;
-                  "
-                >
-                  XXXX-XXXX-XXXX-XXXX
-                </code>
-                <button
-                  class="btn btn-secondary"
-                  onclick="copyHWID()"
-                  style="padding: 8px 12px; font-size: 12px"
-                  data-i18n="license_copy_hwid"
-                >
-                  📋 Копировать
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Блок действий (продление/улучшение) - показывается только для активных лицензий -->
-          <div id="licenseActions" style="display: none"></div>
-
-          <!-- Вкладки: Планы / Активация -->
-          <div class="license-tabs">
-            <button
-              id="tabPlans"
-              class="license-tab active"
-              onclick="showLicenseTab('plans')"
-              data-i18n="license_tab_plans"
-            >
-              📦 Тарифы
-            </button>
-            <button
-              id="tabActivate"
-              class="license-tab"
-              onclick="showLicenseTab('activate')"
-              data-i18n="license_tab_activate"
-            >
-              🔑 Активация
-            </button>
-          </div>
-
-          <!-- Контент вкладок -->
-          <div id="licenseTabContent">
-            <!-- Вкладка: Тарифы -->
-            <div id="tabContentPlans" class="license-tab-content active">
-              <h3 style="margin-top: 0" data-i18n="license_select_plan">Выберите тарифный план:</h3>
-
-              <div class="license-plans">
-                <!-- FREE Plan -->
-                <div class="license-plan free">
-                  <div class="plan-header">
-                    <h4>🆓 FREE</h4>
-                    <p class="plan-price" data-i18n="license_free_price">Бесплатно</p>
-                  </div>
-                  <ul class="plan-features">
-                    <li data-i18n="license_free_feature1">✅ До 10 принтеров</li>
-                    <li data-i18n="license_free_feature2">✅ Все функции</li>
-                    <li data-i18n="license_free_feature3">✅ Навсегда</li>
-                  </ul>
-                  <button
-                    class="btn btn-secondary"
-                    disabled
-                    style="opacity: 0.5"
-                    data-i18n="license_free_active"
-                  >
-                    Уже активна
-                  </button>
-                </div>
-
-                <!-- TRIAL Plan -->
-                <div
-                  class="license-plan trial"
-                  style="border: 2px solid #4caf50; cursor: pointer"
-                  onclick="requestTrialLicense()"
-                >
-                  <div class="plan-header">
-                    <h4>⏱️ TRIAL</h4>
-                    <span
-                      class="plan-badge"
-                      style="background: #4caf50"
-                      data-i18n="license_trial_badge"
-                      >Бесплатно!</span
-                    >
-                    <p class="plan-price" data-i18n="license_trial_price">0 ₽</p>
-                  </div>
-                  <ul class="plan-features">
-                    <li data-i18n="license_trial_feature1">✅ Без ограничений по принтерам</li>
-                    <li data-i18n="license_trial_feature2">✅ Все функции</li>
-                    <li data-i18n="license_trial_feature3">✅ 14 дней с момента активации</li>
-                    <li data-i18n="license_trial_feature4">
-                      ⚠️ После окончания → FREE (10 принтеров)
-                    </li>
-                  </ul>
-                  <button
-                    class="btn btn-primary"
-                    onclick="event.stopPropagation(); requestTrialLicense();"
-                    style="background: #4caf50; border-color: #4caf50"
-                    data-i18n="license_btn_request_trial"
-                  >
-                    Запросить Trial
-                  </button>
-                </div>
-
-                <!-- STANDARD Plan -->
-
-                <!-- PROFESSIONAL Plan -->
-                <div
-                  class="license-plan professional"
-                  style="cursor: pointer"
-                  onclick="requestLicensePlan('professional')"
-                >
-                  <div class="plan-header">
-                    <h4>👑 PROFESSIONAL</h4>
-                    <span class="plan-badge" data-i18n="license_badge_recommended"
-                      >Рекомендуем</span
-                    >
-                    <p class="plan-price" data-i18n="license_professional_price">9990 ₽</p>
-                    <p
-                      style="font-size: 0.85em; color: #888; margin: 5px 0 0 0"
-                      data-i18n="license_professional_period"
-                    >
-                      1 год
-                    </p>
-                  </div>
-                  <ul class="plan-features">
-                    <li data-i18n="license_professional_feature1">✅ Все функции программы</li>
-                    <li data-i18n="license_professional_feature2">✅ Лицензия на 1 год</li>
-                    <li data-i18n="license_professional_feature3">
-                      ✅ Перенос на новый ПК (2 раза в год)
-                    </li>
-                    <li data-i18n="license_professional_feature4">✅ Приоритет поддержки</li>
-                  </ul>
-                  <button
-                    class="btn btn-primary"
-                    onclick="event.stopPropagation(); requestLicensePlan('professional');"
-                    data-i18n="license_btn_request"
-                  >
-                    Запросить лицензию
-                  </button>
-                </div>
-              </div>
-
-              <div
-                style="
-                  margin-top: 20px;
-                  padding: 15px;
-                  background: rgba(255, 193, 7, 0.1);
-                  border: 1px solid rgba(255, 193, 7, 0.3);
-                  border-radius: 8px;
-                "
-              >
-                <p
-                  style="margin: 0 0 10px 0; color: #ffc107; font-weight: 500; font-size: 14px"
-                  data-i18n="license_how_to_request_title"
-                >
-                  💡 Как запросить лицензию:
-                </p>
-                <p
-                  id="licenseHowToRequestSteps"
-                  style="margin: 0; color: #b0b0b0; font-size: 13px; line-height: 1.6"
-                  data-i18n="license_how_to_request_steps"
-                >
-                  1. Нажмите <b>"Запросить лицензию"</b> на выбранном тарифе<br />
-                  2. Выберите способ связи (Telegram или Email)<br />
-                  3. Следуйте инструкциям в появившемся окне<br />
-                  4. Дождитесь ответа администратора
-                </p>
-              </div>
-
-              <div
-                style="
-                  margin-top: 15px;
-                  padding: 15px;
-                  background: rgba(255, 87, 34, 0.1);
-                  border: 1px solid rgba(255, 87, 34, 0.3);
-                  border-radius: 8px;
-                "
-              >
-                <p
-                  style="margin: 0; color: #ff5722; font-weight: 600; font-size: 14px"
-                  data-i18n="license_disclaimer_title"
-                >
-                  ⚠️ ВАЖНО - DISCLAIMER:
-                </p>
-                <p
-                  id="licenseDisclaimerText"
-                  style="margin: 10px 0 0 0; color: #b0b0b0; font-size: 13px; line-height: 1.6"
-                  data-i18n="license_disclaimer_text"
-                >
-                  Принтеры <b>Bambu Lab</b> имеют закрытую прошивку.<br />
-                  Их работа с программой <b>НЕ ГАРАНТИРОВАНА</b> и может быть прекращена в любой
-                  момент по независящим от нас причинам (обновления прошивки, блокировка протоколов
-                  и т.д.).<br /><br />
-                  Приобретая лицензию, вы соглашаетесь с этими условиями.
-                </p>
-              </div>
-            </div>
-
-            <!-- Вкладка: Активация -->
-            <div id="tabContentActivate" class="license-tab-content">
-              <h3 style="margin-top: 0" data-i18n="license_activate_title">
-                Активировать лицензию:
-              </h3>
-              <p
-                style="color: #b0b0b0; font-size: 14px; margin-bottom: 20px"
-                data-i18n="license_activate_desc"
-              >
-                Введите ключ, полученный от нас в Telegram или по почте
-              </p>
-
-              <div style="margin-bottom: 15px">
-                <label
-                  style="display: block; margin-bottom: 8px; color: #00d4ff"
-                  data-i18n="license_key_label"
-                  >Лицензионный ключ:</label
-                >
-                <input
-                  type="text"
-                  id="licenseKeyInput"
-                  placeholder="3DCP-XXXX-XXXX-XXXX-XXXX-XXXX"
-                  data-i18n-placeholder="license_key_placeholder"
-                  style="
-                    width: 100%;
-                    padding: 12px;
-                    background: rgba(0, 0, 0, 0.3);
-                    border: 1px solid rgba(255, 255, 255, 0.2);
-                    border-radius: 6px;
-                    color: white;
-                    font-family: monospace;
-                    font-size: 14px;
-                  "
-                  oncontextmenu="return true;"
-                  onpaste="handleLicenseKeyPaste(event)"
-                  data-i18n-title="license_key_tooltip"
-                />
-              </div>
-
-              <button
-                class="btn btn-primary"
-                onclick="activateLicenseKey()"
-                style="width: 100%; padding: 12px"
-                data-i18n="license_btn_activate"
-              >
-                🔑 Активировать лицензию
-              </button>
-
-              <div
-                id="activationResult"
-                style="margin-top: 15px; padding: 12px; border-radius: 6px; display: none"
-              ></div>
-            </div>
-          </div>
-
-          <!-- Кнопка закрытия внизу -->
-          <div
-            style="
-              margin-top: 20px;
-              padding-top: 15px;
-              border-top: 1px solid rgba(255, 255, 255, 0.1);
-              text-align: center;
-            "
-          >
-            <button
-              class="btn btn-secondary"
-              onclick="closeLicensingModal()"
-              style="min-width: 200px; padding: 12px 24px"
-              data-i18n="license_btn_close"
-            >
-              ❌ Закрыть
             </button>
           </div>
         </div>
@@ -2397,267 +2043,10 @@
       </div>
     </div>
 
-    <!-- ============================================================================ -->
-    <!-- CONTACT METHOD MODAL (Telegram или Email) -->
-    <!-- ============================================================================ -->
-    <div id="contactMethodModal" class="modal">
-      <div class="modal-content" style="max-width: 600px">
-        <div class="modal-header">
-          <h2 id="contactMethodTitle" data-i18n="contact_modal_title">Запрос лицензии</h2>
-          <span class="close" onclick="closeContactMethodModal()">&times;</span>
-        </div>
-        <div class="modal-body">
-          <p
-            style="color: #b0b0b0; font-size: 14px; margin-bottom: 25px; text-align: center"
-            data-i18n="contact_modal_desc"
-          >
-            Выберите способ связи для получения лицензии:
-          </p>
-
-          <!-- Telegram вариант (РЕКОМЕНДУЕТСЯ) -->
-          <div
-            style="
-              padding: 20px;
-              background: rgba(76, 175, 80, 0.1);
-              border: 2px solid rgba(76, 175, 80, 0.4);
-              border-radius: 12px;
-              margin-bottom: 20px;
-              cursor: pointer;
-              transition: all 0.3s;
-            "
-            onclick="openTelegramBot(window._selectedPlan)"
-          >
-            <div style="display: flex; align-items: center; gap: 15px">
-              <div style="font-size: 48px">💬</div>
-              <div style="flex: 1">
-                <h3
-                  style="
-                    margin: 0 0 8px 0;
-                    color: #4caf50;
-                    display: flex;
-                    align-items: center;
-                    gap: 8px;
-                  "
-                >
-                  <span data-i18n="contact_telegram_title">Telegram бот</span>
-                  <span
-                    style="
-                      background: #4caf50;
-                      color: white;
-                      padding: 2px 8px;
-                      border-radius: 4px;
-                      font-size: 11px;
-                      font-weight: 600;
-                    "
-                    data-i18n="contact_telegram_fast"
-                    >БЫСТРО</span
-                  >
-                </h3>
-                <p
-                  style="margin: 0; color: #b0b0b0; font-size: 13px; line-height: 1.5"
-                  data-i18n="contact_telegram_desc"
-                >
-                  ✅ Автоматическая обработка<br />
-                  ✅ Ответ в течение нескольких часов<br />
-                  ✅ Удобная коммуникация
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <!-- Email вариант (МЕДЛЕННЫЙ) -->
-          <div
-            style="
-              padding: 20px;
-              background: rgba(255, 193, 7, 0.1);
-              border: 2px solid rgba(255, 193, 7, 0.3);
-              border-radius: 12px;
-              cursor: pointer;
-              transition: all 0.3s;
-            "
-            onclick="openEmailRequest(window._selectedPlan)"
-          >
-            <div style="display: flex; align-items: center; gap: 15px">
-              <div style="font-size: 48px">📧</div>
-              <div style="flex: 1">
-                <h3
-                  style="
-                    margin: 0 0 8px 0;
-                    color: #ffc107;
-                    display: flex;
-                    align-items: center;
-                    gap: 8px;
-                  "
-                >
-                  <span data-i18n="contact_email_title">Email</span>
-                  <span
-                    style="
-                      background: #ffc107;
-                      color: #1a1a1a;
-                      padding: 2px 8px;
-                      border-radius: 4px;
-                      font-size: 11px;
-                      font-weight: 600;
-                    "
-                    data-i18n="contact_email_slow"
-                    >МЕДЛЕННО</span
-                  >
-                </h3>
-                <p
-                  style="margin: 0; color: #b0b0b0; font-size: 13px; line-height: 1.5"
-                  data-i18n="contact_email_desc"
-                >
-                  ⚠️ Ручная обработка<br />
-                  ⚠️ Ответ может занять несколько дней<br />
-                  ⚠️ Альтернатива, если нет Telegram
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div
-            style="
-              margin-top: 20px;
-              padding: 12px;
-              background: rgba(255, 255, 255, 0.05);
-              border-radius: 8px;
-              text-align: center;
-            "
-          >
-            <p style="margin: 0; color: #888; font-size: 12px" data-i18n="contact_recommendation">
-              💡 Рекомендуем использовать Telegram для быстрой обработки запроса
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- ============================================================================ -->
-    <!-- EMAIL REQUEST MODAL -->
-    <!-- ============================================================================ -->
-    <div id="emailRequestModal" class="modal">
-      <div class="modal-content" style="max-width: 700px">
-        <div class="modal-header">
-          <h2>📧 Запрос лицензии через Email</h2>
-          <span class="close" onclick="closeEmailRequestModal()">&times;</span>
-        </div>
-        <div class="modal-body">
-          <div
-            style="
-              padding: 15px;
-              background: rgba(255, 193, 7, 0.1);
-              border: 1px solid rgba(255, 193, 7, 0.3);
-              border-radius: 8px;
-              margin-bottom: 20px;
-            "
-          >
-            <p style="margin: 0; color: #ffc107; font-weight: 500; font-size: 14px">
-              ⚠️ Внимание: обработка email запросов может занять несколько дней
-            </p>
-          </div>
-
-          <div style="margin-bottom: 15px">
-            <label style="display: block; margin-bottom: 8px; color: #00d4ff; font-weight: 500"
-              >Отправить на:</label
-            >
-            <p
-              id="emailRequestTo"
-              style="
-                margin: 0;
-                padding: 12px;
-                background: rgba(0, 0, 0, 0.3);
-                border: 1px solid rgba(255, 255, 255, 0.2);
-                border-radius: 6px;
-                color: #4caf50;
-                font-family: monospace;
-              "
-            >
-              utolyana@ya.ru
-            </p>
-          </div>
-
-          <div style="margin-bottom: 15px">
-            <label style="display: block; margin-bottom: 8px; color: #00d4ff; font-weight: 500"
-              >Тема письма:</label
-            >
-            <input
-              type="text"
-              id="emailRequestSubject"
-              readonly
-              style="
-                width: 100%;
-                padding: 12px;
-                background: rgba(0, 0, 0, 0.3);
-                border: 1px solid rgba(255, 255, 255, 0.2);
-                border-radius: 6px;
-                color: white;
-                font-family: monospace;
-                font-size: 13px;
-              "
-            />
-          </div>
-
-          <div style="margin-bottom: 20px">
-            <label style="display: block; margin-bottom: 8px; color: #00d4ff; font-weight: 500"
-              >Текст письма:</label
-            >
-            <textarea
-              id="emailRequestBody"
-              readonly
-              rows="15"
-              style="
-                width: 100%;
-                padding: 12px;
-                background: rgba(0, 0, 0, 0.3);
-                border: 1px solid rgba(255, 255, 255, 0.2);
-                border-radius: 6px;
-                color: white;
-                font-family: monospace;
-                font-size: 12px;
-                line-height: 1.6;
-                resize: vertical;
-              "
-            ></textarea>
-          </div>
-
-          <div style="display: flex; gap: 10px">
-            <button
-              class="btn btn-primary"
-              onclick="copyEmailRequest()"
-              style="flex: 1; padding: 12px"
-            >
-              📋 Скопировать текст
-            </button>
-            <button
-              class="btn btn-secondary"
-              onclick="closeEmailRequestModal()"
-              style="flex: 1; padding: 12px"
-            >
-              ❌ Закрыть
-            </button>
-          </div>
-
-          <div
-            style="
-              margin-top: 15px;
-              padding: 12px;
-              background: rgba(0, 212, 255, 0.1);
-              border: 1px solid rgba(0, 212, 255, 0.3);
-              border-radius: 8px;
-            "
-          >
-            <p style="margin: 0; color: #00d4ff; font-size: 13px; text-align: center">
-              💡 Скопируйте текст и отправьте его на указанный email адрес
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
 
     <script src="../node_modules/chart.js/dist/chart.umd.js"></script>
 
     <script src="translations.js"></script>
-    <script type="module" src="licensing-ui.js"></script>
     <script src="klipper-auth.js"></script>
     <script src="mass-print-manager.js"></script>
     <script src="renderer.js"></script>

@@ -139,7 +139,6 @@ function getTrayPrinterState(printer) {
 
 function getTrayStates(list) {
   return list
-    .filter((printer) => !printer.licenseDisabled)
     .map(getTrayPrinterState)
     .sort(
       (a, b) =>

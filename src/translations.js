@@ -1,20 +1,5 @@
 // translations.js
 
-// ============================================================================
-// PRICING CONFIGURATION - ЦЕНТРАЛИЗОВАННОЕ УПРАВЛЕНИЕ ЦЕНАМИ
-// ============================================================================
-// Изменяйте только здесь - автоматически применится во всех переводах!
-const PRICING_CONFIG = {
-  RU: {
-    // STANDARD: { price: '2990 ₽', period: '3 месяца' }, // удален
-    PROFESSIONAL: { price: '9990 ₽', period: '1 год' },
-  },
-  EN: {
-    // STANDARD: { price: '$29', period: '3 months' }, // удален
-    PROFESSIONAL: { price: '$99', period: '1 year' },
-  },
-};
-
 // Глобальная переменная для текущего языка
 let BROWSER_LANGUAGE = 'en';
 
@@ -57,50 +42,8 @@ const TRANSLATIONS = {
     exportHint: '📤 Сохранить конфигурацию',
     deleteAllHint: '🗑️ Удалить все',
 
-    // Лицензирование - заголовки
-    license_btn_header: 'Лицензия',
-    licensing_title: '🔐 Лицензирование 3DCP',
-    license_tab_plans: '📦 Тарифы',
-    license_tab_activate: '🔑 Активация',
-    license_select_plan: 'Выберите тарифный план:',
-    license_btn_request_trial: 'Запросить Trial',
-    license_btn_request: 'Запросить лицензию',
-    license_btn_activate: '🔑 Активировать лицензию',
-    license_btn_close: '❌ Закрыть',
-    license_badge_recommended: 'Рекомендуем',
-    license_activate_title: 'Активировать лицензию:',
-    license_activate_desc: 'Введите ключ, полученный от нас в Telegram или по почте',
-    license_key_label: 'Лицензионный ключ:',
-
     // FREE Plan
-    license_free_price: 'Бесплатно',
-    license_free_feature1: '✅ До 10 принтеров',
-    license_free_feature2: '✅ Все функции',
-    license_free_feature3: '✅ Навсегда',
-    license_free_active: 'Уже активна',
-
     // TRIAL Plan
-    license_trial_badge: 'Бесплатно!',
-    license_trial_price: '0 ₽',
-    license_trial_feature1: '✅ Без ограничений по принтерам',
-    license_trial_feature2: '✅ Все функции',
-    license_trial_feature3: '✅ 14 дней с момента активации',
-    license_trial_feature4: '⚠️ После окончания → FREE (10 принтеров)',
-
-    // Статусы лицензий
-    license_status_free: 'FREE версия',
-    license_status_trial: 'TRIAL версия',
-    // 'license_status_standard': 'STANDARD лицензия', // удален
-    license_status_professional: 'PROFESSIONAL лицензия',
-    license_hwid_label: 'Hardware ID:',
-    license_copy_hwid: '📋 Копировать',
-    license_how_to_request_title: '💡 Как запросить лицензию:',
-    license_how_to_request_steps:
-      '1. Нажмите <b>"Запросить лицензию"</b> на выбранном тарифе<br>2. Выберите способ связи (Telegram или Email)<br>3. Следуйте инструкциям в появившемся окне<br>4. Дождитесь ответа администратора',
-    license_disclaimer_title: '⚠️ ВАЖНО - DISCLAIMER:',
-    license_disclaimer_text:
-      'Принтеры <b>Bambu Lab</b> имеют закрытую прошивку.<br>Их работа с программой <b>НЕ ГАРАНТИРОВАНА</b> и может быть прекращена в любой момент по независящим от нас причинам (обновления прошивки, блокировка протоколов и т.д.).<br><br>Приобретая лицензию, вы соглашаетесь с этими условиями.',
-
     // Авторизация Klipper
     klipper_auth_title: '🔐 Авторизация Klipper',
     klipper_auth_desc: 'Принтер требует авторизацию для подключения',
@@ -174,23 +117,6 @@ const TRANSLATIONS = {
     bambu_missing_credentials: 'Отсутствуют Access Code и Serial Number. Настройте принтер.',
 
     // Сообщения статуса (динамические)
-    license_msg_free: 'До {limit} принтеров - бесплатно',
-    license_msg_free_count: 'Бесплатная версия: {count}/{max} принтеров',
-
-    // Тарифы - цены и периоды (из PRICING_CONFIG)
-    // 'license_standard_price': PRICING_CONFIG.RU.STANDARD.price, // удален
-    // 'license_standard_period': PRICING_CONFIG.RU.STANDARD.period, // удален
-    // 'license_standard_feature1': '✅ Без ограничений', // удален
-    // 'license_standard_feature2': `✅ Лицензия на ${PRICING_CONFIG.RU.STANDARD.period}`, // удален
-    // 'license_standard_feature3': '✅ Привязка к 1 ПК', // удален
-    // 'license_standard_feature4': '✅ Обновления в течение периода', // удален
-
-    license_professional_price: PRICING_CONFIG.RU.PROFESSIONAL.price,
-    license_professional_period: PRICING_CONFIG.RU.PROFESSIONAL.period,
-    license_professional_feature1: '✅ Все функции программы',
-    license_professional_feature2: `✅ Лицензия на ${PRICING_CONFIG.RU.PROFESSIONAL.period}`,
-    license_professional_feature3: '✅ Перенос на новый ПК (2 раза в год)',
-    license_professional_feature4: '✅ Приоритет поддержки',
 
     // Модальные окна
     add_printer_modal: '➕ Добавить принтер',
@@ -236,7 +162,7 @@ const TRANSLATIONS = {
 
     // Сообщения
     panel_started: '🚀 3D Printer Control Panel запущен',
-    add_printers_hint: '📁 Добавьте принтеры через кнопку "➕ Добавить принтер"',
+    add_printers_hint: '📁 Добавьте принтеры: «Настройки» → «Управление принтерами»',
     testing_connection: '🔍 Проверяем подключение к',
     http_success: 'Успешное HTTP подключение',
     http_failed: 'Не удалось подключиться по HTTP',
@@ -676,6 +602,7 @@ const TRANSLATIONS = {
     update_recommendation: 'Рекомендуем обновиться для получения новых функций и улучшений.',
     update_later: 'Позже',
     update_download: 'Скачать обновление',
+    update_not_needed: 'Обновление не требуется',
     update_available_console: 'Доступна новая версия',
     checking_updates: 'Проверка обновлений...',
     no_updates: 'Вы используете последнюю версию',
@@ -778,48 +705,6 @@ const TRANSLATIONS = {
     this_cannot_be_undone: 'Это действие необратимо!',
     all_printers_deleted: 'Удалено принтеров:',
 
-    // Footer / License
-    license_info: 'Для коммерческого использования свяжитесь с разработчиком',
-
-    // License Dialog Messages
-    license_error_copy_hwid: 'Ошибка копирования. HWID: {hwid}',
-    license_telegram_opened:
-      '✅ Telegram бот открыт!\n\n📋 ДАЛЬНЕЙШИЕ ДЕЙСТВИЯ:\n\n1️⃣ Напишите боту команду /start\n2️⃣ Сообщите боту ваш Hardware ID:\n   {hwid}\n\n3️⃣ Укажите желаемый тарифный план: {plan}\n\n4️⃣ Администратор свяжется с вами для уточнения оплаты\n5️⃣ После оплаты ключ автоматически придет в чат!\n\n⚠️ ВАЖНО - DISCLAIMER:\nПринтеры Bambu Lab имеют закрытую прошивку.\nИх работа с программой НЕ ГАРАНТИРОВАНА и может быть прекращена в любой момент по независящим от нас причинам.\n\nПриобретая лицензию, вы соглашаетесь с этими условиями.',
-    license_email_copied: '✅ Текст скопирован в буфер обмена!\n\nОтправьте его на utolyana@ya.ru',
-    license_email_copy_error: '❌ Ошибка копирования. Скопируйте текст вручную из окна ниже.',
-    license_trial_process:
-      '📋 ПРОЦЕСС ПОЛУЧЕНИЯ TRIAL:\n\n1️⃣ Напишите боту @CP_licensing_bot команду /start (если еще не писали)\n2️⃣ Отправьте запрос (сейчас)\n3️⃣ Администратор одобрит запрос\n4️⃣ Trial ключ автоматически придет вам в чат с ботом\n5️⃣ Активируйте ключ в приложении\n\nПродолжить?',
-    license_trial_sending: '⏳ Отправка запроса...',
-    license_trial_success: '✅ {message}',
-    license_trial_error: '❌ Ошибка: {message}',
-    license_error_enter_key: 'Введите лицензионный ключ',
-    license_error_invalid_format: 'Неверный формат ключа. Ключ должен начинаться с 3DCP-',
-    license_error_invalid_pattern:
-      'Неверный формат ключа. Ожидается: 3DCP-XXXX-XXXX-XXXX-XXXX-XXXX или 3DCP-XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX',
-    license_error_server_response: 'Сервер вернул некорректный ответ. Попробуйте позже.',
-    license_error_activation: 'Ошибка активации',
-    license_error_activation_status: 'Ошибка активации ({status})',
-    license_error_validation_failed: 'Validation failed',
-    license_error_request_failed: 'Ошибка отправки запроса',
-    license_activate_desc: 'Введите ключ, полученный от нас в Telegram или по почте',
-    license_key_placeholder: '3DCP-XXXX-XXXX-XXXX-XXXX-XXXX',
-    license_key_tooltip: 'Можно вставлять через Ctrl+V или правый клик мыши',
-    license_status_free_title: 'FREE версия',
-    license_status_free_message: 'До 10 принтеров - бесплатно',
-    license_free_active: 'Уже активна',
-    license_printer_disabled: '{name} — принтер отключен лицензией. Откройте окно лицензирования для разблокировки дополнительных принтеров.',
-    license_btn_request_trial: 'Запросить Trial',
-    contact_modal_title: 'Запрос лицензии',
-    contact_modal_desc: 'Выберите способ связи для получения лицензии:',
-    contact_telegram_title: 'Telegram бот',
-    contact_telegram_fast: 'БЫСТРО',
-    contact_telegram_desc:
-      '✅ Автоматическая обработка<br>✅ Ответ в течение нескольких часов<br>✅ Удобная коммуникация',
-    contact_email_title: 'Email',
-    contact_email_slow: 'МЕДЛЕННО',
-    contact_email_desc:
-      '⚠️ Ручная обработка<br>⚠️ Ответ может занять несколько дней<br>⚠️ Альтернатива, если нет Telegram',
-    contact_recommendation: '💡 Рекомендуем использовать Telegram для быстрой обработки запроса',
     mass_print_btn: 'Отправить на печать',
     mass_print_title: '📤 Массовая отправка файлов',
     mass_print_select_file: 'Выберите файл для печати:',
@@ -986,68 +871,9 @@ const TRANSLATIONS = {
     exportHint: '📤 Save config',
     deleteAllHint: '🗑️ Remove all',
 
-    // Licensing - headings
-    license_btn_header: 'License',
-    licensing_title: '🔐 3DCP Licensing',
-    license_tab_plans: '📦 Plans',
-    license_tab_activate: '🔑 Activation',
-    license_select_plan: 'Select a plan:',
-    license_btn_request_trial: 'Request Trial',
-    license_btn_request: 'Request License',
-    license_btn_activate: '🔑 Activate License',
-    license_btn_close: '❌ Close',
-    license_badge_recommended: 'Recommended',
-    license_activate_title: 'Activate License:',
-    license_activate_desc: 'Enter the key received from us via Telegram or Email',
-    license_key_label: 'License Key:',
-
     // FREE Plan
-    license_free_price: 'Free',
-    license_free_feature1: '✅ Up to 10 printers',
-    license_free_feature2: '✅ All features',
-    license_free_feature3: '✅ Forever',
-    license_free_active: 'Already active',
-
     // TRIAL Plan
-    license_trial_badge: 'Free!',
-    license_trial_price: '$0',
-    license_trial_feature1: '✅ Unlimited printers',
-    license_trial_feature2: '✅ All features',
-    license_trial_feature3: '✅ 14 days from activation',
-    license_trial_feature4: '⚠️ After expiration → FREE (10 printers)',
-
-    // License statuses
-    license_status_free: 'FREE version',
-    license_status_trial: 'TRIAL version',
-    // 'license_status_standard': 'STANDARD license', // удален
-    license_status_professional: 'PROFESSIONAL license',
-    license_hwid_label: 'Hardware ID:',
-    license_copy_hwid: '📋 Copy',
-    license_how_to_request_title: '💡 How to request a license:',
-    license_how_to_request_steps:
-      '1. Click <b>"Request License"</b> on the selected plan<br>2. Choose contact method (Telegram or Email)<br>3. Follow instructions in the popup window<br>4. Wait for admin response',
-    license_disclaimer_title: '⚠️ IMPORTANT - DISCLAIMER:',
-    license_disclaimer_text:
-      '<b>Bambu Lab</b> printers have closed firmware.<br>Their operation with this program is <b>NOT GUARANTEED</b> and may be discontinued at any time for reasons beyond our control (firmware updates, protocol blocking, etc.).<br><br>By purchasing a license, you agree to these terms.',
-
     // Status messages (dynamic)
-    license_msg_free: 'Up to {limit} printers - free',
-    license_msg_free_count: 'Free version: {count}/{max} printers',
-
-    // License plans - prices and periods (from PRICING_CONFIG)
-    // 'license_standard_price': PRICING_CONFIG.EN.STANDARD.price, // удален
-    // 'license_standard_period': PRICING_CONFIG.EN.STANDARD.period, // удален
-    // 'license_standard_feature1': '✅ Unlimited printers', // удален
-    // 'license_standard_feature2': `✅ ${PRICING_CONFIG.EN.STANDARD.period} license`, // удален
-    // 'license_standard_feature3': '✅ 1 PC binding', // удален
-    // 'license_standard_feature4': '✅ Updates during period', // удален
-
-    license_professional_price: PRICING_CONFIG.EN.PROFESSIONAL.price,
-    license_professional_period: PRICING_CONFIG.EN.PROFESSIONAL.period,
-    license_professional_feature1: '✅ All from Standard',
-    license_professional_feature2: `✅ ${PRICING_CONFIG.EN.PROFESSIONAL.period} license`,
-    license_professional_feature3: '✅ PC transfer (2x per year)',
-    license_professional_feature4: '✅ Priority support',
 
     // Modal windows
     add_printer_modal: '➕ Add Printer',
@@ -1093,7 +919,7 @@ const TRANSLATIONS = {
 
     // Messages
     panel_started: '🚀 3D Printer Control Panel started',
-    add_printers_hint: '📁 Add printers via "➕ Add Printer" button',
+    add_printers_hint: '📁 Add printers: Settings → Manage Printers',
     testing_connection: '🔍 Testing connection to',
     http_success: 'Successful HTTP connection',
     http_failed: 'HTTP connection failed',
@@ -1533,6 +1359,7 @@ const TRANSLATIONS = {
     update_recommendation: 'We recommend updating to get the latest features and improvements.',
     update_later: 'Later',
     update_download: 'Download Update',
+    update_not_needed: 'No update needed',
     update_available_console: 'New version available',
     checking_updates: 'Checking for updates...',
     no_updates: 'You are running the latest version',
@@ -1635,48 +1462,6 @@ const TRANSLATIONS = {
     this_cannot_be_undone: 'This action cannot be undone!',
     all_printers_deleted: 'Deleted printers:',
 
-    // Footer / License
-    license_info: 'For commercial use, please contact the developer',
-
-    // License Dialog Messages
-    license_error_copy_hwid: 'Copy error. HWID: {hwid}',
-    license_telegram_opened:
-      '✅ Telegram bot opened!\n\n📋 NEXT STEPS:\n\n1️⃣ Write /start command to the bot\n2️⃣ Tell the bot your Hardware ID:\n   {hwid}\n\n3️⃣ Specify the desired plan: {plan}\n\n4️⃣ Admin will contact you to clarify payment\n5️⃣ After payment, the key will automatically come to the chat!\n\n⚠️ IMPORTANT - DISCLAIMER:\nBambu Lab printers have closed firmware.\nTheir operation with this program is NOT GUARANTEED and may be discontinued at any time for reasons beyond our control.\n\nBy purchasing a license, you agree to these terms.',
-    license_email_copied: '✅ Text copied to clipboard!\n\nSend it to utolyana@ya.ru',
-    license_email_copy_error: '❌ Copy error. Copy the text manually from the window below.',
-    license_trial_process:
-      "📋 TRIAL REQUEST PROCESS:\n\n1️⃣ Write /start command to @CP_licensing_bot (if you haven't already)\n2️⃣ Send the request (now)\n3️⃣ Admin will approve the request\n4️⃣ Trial key will automatically come to your bot chat\n5️⃣ Activate the key in the application\n\nContinue?",
-    license_trial_sending: '⏳ Sending request...',
-    license_trial_success: '✅ {message}',
-    license_trial_error: '❌ Error: {message}',
-    license_error_enter_key: 'Enter license key',
-    license_error_invalid_format: 'Invalid key format. Key must start with 3DCP-',
-    license_error_invalid_pattern:
-      'Invalid key format. Expected: 3DCP-XXXX-XXXX-XXXX-XXXX-XXXX or 3DCP-XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX',
-    license_error_server_response: 'Server returned invalid response. Please try again later.',
-    license_error_activation: 'Activation error',
-    license_error_activation_status: 'Activation error ({status})',
-    license_error_validation_failed: 'Validation failed',
-    license_error_request_failed: 'Request sending error',
-    license_activate_desc: 'Enter the key received from us via Telegram or Email',
-    license_key_placeholder: '3DCP-XXXX-XXXX-XXXX-XXXX-XXXX',
-    license_key_tooltip: 'You can paste via Ctrl+V or right-click',
-    license_status_free_title: 'FREE version',
-    license_status_free_message: 'Up to 10 printers - free',
-    license_free_active: 'Already active',
-    license_printer_disabled: '{name} — printer is disabled by license. Open the licensing window to unlock additional printers.',
-    license_btn_request_trial: 'Request Trial',
-    contact_modal_title: 'License Request',
-    contact_modal_desc: 'Choose contact method to get your license:',
-    contact_telegram_title: 'Telegram Bot',
-    contact_telegram_fast: 'FAST',
-    contact_telegram_desc:
-      '✅ Automatic processing<br>✅ Response within hours<br>✅ Convenient communication',
-    contact_email_title: 'Email',
-    contact_email_slow: 'SLOW',
-    contact_email_desc:
-      '⚠️ Manual processing<br>⚠️ Response may take days<br>⚠️ Alternative if no Telegram',
-    contact_recommendation: '💡 We recommend using Telegram for quick request processing',
     mass_print_btn: 'Send to Print',
     mass_print_title: '📤 Mass File Printing',
     mass_print_select_file: 'Select file to print:',

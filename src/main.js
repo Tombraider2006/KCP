@@ -30,15 +30,6 @@ import TuyaAdapter from './tuya-adapter.js';
 import HomeAssistantAdapter from './homeassistant-adapter.js';
 import WebServer from './web-server.js';
 import { checkForUpdates } from './update-checker.js';
-import {
-  initLicensing,
-  getLicenseStatus,
-  checkLicense,
-  canAddPrinter,
-  activateLicense,
-  requestLicense,
-} from './licensing.js';
-import { generateHWID, getSystemInfo, formatHWID } from './hwid.js';
 import { autoMigrate, forceCleanup } from './data-migration.js';
 
 const store = new Store();
@@ -121,7 +112,7 @@ let isWebServerEnabled = false;
 //      - handleOverheat() (2662-2719)
 //      - cancelScheduledShutdown() (2720-2735)
 //  5.2 Menu Event Handlers (2736-2765)
-//      - menu-add-printer, menu-test-all, show-telegram-help, show-bambu-help
+//      - menu-settings, show-telegram-help, show-bambu-help
 //  5.3 Bambu Interface Communication (2766-2845)
 //      - bambu-interface-ready, request-bambu-data
 //      - sendBambuDataToInterface() (2777-2844)
@@ -163,12 +154,6 @@ let isWebServerEnabled = false;
 //      - get-app-version, store-get, store-set
 //      - migrate-data, force-cleanup, diagnose-data
 //      - encrypt-data, decrypt-data, scan-network
-//
-// DOMAIN 10: LICENSING SYSTEM (Lines 3558-3595)
-//  10.1 IPC Handlers (3563-3595)
-//      - licensing-init, licensing-get-status, licensing-check
-//      - licensing-can-add-printer, licensing-activate
-//      - licensing-request, licensing-get-hwid
 //
 // DOMAIN 11: APPLICATION LIFECYCLE EVENTS (Lines 3596-3749)
 //  11.1 Startup (3596-3716)
@@ -238,13 +223,6 @@ async function diagnoseDataIntegrity() {
       });
     }
 
-    // Check license data
-    const license = store.get('license');
-    data.license = license;
-    if (license && typeof license !== 'object') {
-      issues.push('license: invalid format');
-    }
-
     // Check analytics data
     const analytics = store.get('analytics');
     data.analytics = analytics;
@@ -262,7 +240,6 @@ async function diagnoseDataIntegrity() {
       data,
       summary: {
         printersCount: Array.isArray(printers) ? printers.length : 0,
-        hasLicense: !!license,
         hasAnalytics: !!analytics,
         dataVersion: dataVersion || 'Unknown',
       },
@@ -428,6 +405,13 @@ function setLanguage(lang) {
   });
 }
 
+// Окна настроек открывает главное окно
+function openSettings(section) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  showMainWindow();
+  mainWindow.webContents.send('menu-settings', section);
+}
+
 function createApplicationMenu() {
   const currentLang = getSavedLanguage();
   const isRussian = currentLang === 'ru';
@@ -436,35 +420,6 @@ function createApplicationMenu() {
     {
       label: isRussian ? 'Файл' : 'File',
       submenu: [
-        {
-          label: isRussian ? 'Добавить принтер' : 'Add Printer',
-          accelerator: 'CmdOrCtrl+N',
-          click: () => {
-            if (mainWindow) {
-              mainWindow.webContents.send('menu-add-printer');
-            }
-          },
-        },
-        {
-          label: isRussian ? 'Проверить все подключения' : 'Test All Connections',
-          accelerator: 'CmdOrCtrl+T',
-          click: () => {
-            if (mainWindow) {
-              mainWindow.webContents.send('menu-test-all');
-            }
-          },
-        },
-        { type: 'separator' },
-        {
-          label: isRussian ? 'Настройки Telegram' : 'Telegram Settings',
-          accelerator: 'CmdOrCtrl+Shift+T',
-          click: () => {
-            if (mainWindow) {
-              mainWindow.webContents.executeJavaScript('openTelegramSettingsModal()');
-            }
-          },
-        },
-        { type: 'separator' },
         {
           label: isRussian ? 'Выход' : 'Exit',
           accelerator: process.platform === 'darwin' ? 'Cmd+Q' : 'Ctrl+Q',
@@ -479,22 +434,33 @@ function createApplicationMenu() {
       submenu: [
         { role: 'reload' },
         { role: 'forceReload' },
-        { role: 'toggleDevTools' },
         { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },
         { role: 'zoomOut' },
         { type: 'separator' },
         { role: 'togglefullscreen' },
+        { role: 'minimize' },
       ],
     },
     {
-      label: isRussian ? 'Окно' : 'Window',
-      submenu: [{ role: 'minimize' }, { role: 'close' }],
-    },
-    {
-      label: isRussian ? 'Опции' : 'Options',
+      label: isRussian ? 'Настройки' : 'Settings',
       submenu: [
+        {
+          label: isRussian ? 'Управление принтерами' : 'Manage Printers',
+          accelerator: 'CmdOrCtrl+N',
+          click: () => openSettings('printers'),
+        },
+        {
+          label: 'Telegram',
+          accelerator: 'CmdOrCtrl+Shift+T',
+          click: () => openSettings('telegram'),
+        },
+        {
+          label: isRussian ? 'Розетки' : 'Smart Plugs',
+          click: () => openSettings('smart-plugs'),
+        },
+        { type: 'separator' },
         {
           label: isRussian
             ? 'При закрытии приложения — сворачивать'
@@ -577,6 +543,7 @@ function createApplicationMenu() {
             diagnosticsWindow.loadFile('src/data-diagnostics.html');
           },
         },
+        { role: 'toggleDevTools' },
         { type: 'separator' },
         {
           label: isRussian
@@ -1210,7 +1177,7 @@ function showBambuLabHelp(isRussian) {
 
             <h2>📱 Добавление принтера Bambu Lab</h2>
             <div class="step">
-                <p><span class="icon">1.</span> Нажмите кнопку <strong>"➕ Добавить принтер"</strong></p>
+                <p><span class="icon">1.</span> Откройте меню <strong>«Настройки» → «Управление принтерами»</strong> и нажмите «Добавить вручную»</p>
                 <p><span class="icon">2.</span> Выберите <strong>"Bambu Lab"</strong> из выпадающего списка типов принтеров</p>
                 <p><span class="icon">3.</span> Заполните необходимую информацию:</p>
                 <ul>
@@ -2053,13 +2020,6 @@ ipcMain.handle('diagnose-data', async () => {
       });
     }
 
-    // Check license data
-    const license = store.get('license');
-    data.license = license;
-    if (license && typeof license !== 'object') {
-      issues.push('license: invalid format');
-    }
-
     // Check analytics data
     const analytics = store.get('analytics');
     data.analytics = analytics;
@@ -2078,7 +2038,6 @@ ipcMain.handle('diagnose-data', async () => {
       data,
       summary: {
         printersCount: Array.isArray(printers) ? printers.length : 0,
-        hasLicense: !!license,
         hasAnalytics: !!analytics,
         dataVersion: dataVersion || 'Unknown',
       },
@@ -2822,18 +2781,6 @@ global.tuyaHandleOverheat = handleOverheat;
 global.tuyaCancelShutdown = cancelScheduledShutdown;
 
 // Menu events
-ipcMain.on('menu-add-printer', () => {
-  if (mainWindow) {
-    mainWindow.webContents.send('menu-add-printer');
-  }
-});
-
-ipcMain.on('menu-test-all', () => {
-  if (mainWindow) {
-    mainWindow.webContents.send('menu-test-all');
-  }
-});
-
 ipcMain.on('show-telegram-help', () => {
   // Отправляем сообщение в renderer для открытия модального окна
   if (mainWindow) {
@@ -3566,51 +3513,11 @@ ipcMain.handle('open-release-page', async (event, url) => {
   shell.openExternal(url);
 });
 
-// ============================================================================
-// LICENSING IPC HANDLERS
-// ============================================================================
-
-ipcMain.handle('licensing-init', () => {
-  return initLicensing();
-});
-
-ipcMain.handle('licensing-get-status', () => {
-  return getLicenseStatus();
-});
-
-ipcMain.handle('licensing-check', (event, printerCount) => {
-  return checkLicense(printerCount);
-});
-
-ipcMain.handle('licensing-can-add-printer', () => {
-  return canAddPrinter();
-});
-
-ipcMain.handle('licensing-activate', async (event, key) => {
-  return await activateLicense(key);
-});
-
-ipcMain.handle('licensing-request', async (event, params) => {
-  return await requestLicense(params);
-});
-
-ipcMain.handle('licensing-get-hwid', () => {
-  const systemInfo = getSystemInfo();
-  return {
-    hwid: systemInfo.hwid,
-    formatted: formatHWID(systemInfo.hwid),
-    system: systemInfo,
-  };
-});
-
 // App events
 app.whenReady().then(async () => {
   // Выполняем миграцию данных перед инициализацией
   await performStartupMigration();
 
-  // Инициализация лицензирования
-  initLicensing();
-  console.log('[App] Licensing system initialized');
 
   await reporter.initialize();
   reporter.trackSession();

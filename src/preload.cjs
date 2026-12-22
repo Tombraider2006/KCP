@@ -6,8 +6,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
 
-  onMenuAddPrinter: (callback) => ipcRenderer.on('menu-add-printer', callback),
-  onMenuTestAll: (callback) => ipcRenderer.on('menu-test-all', callback),
+  onMenuSettings: (callback) =>
+    ipcRenderer.on('menu-settings', (event, section) => callback(section)),
   onShowTelegramHelpModal: (callback) => ipcRenderer.on('show-telegram-help-modal', callback),
   onShowBambuHelpModal: (callback) => ipcRenderer.on('show-bambu-help-modal', callback),
   onCheckUpdatesMenu: (callback) => ipcRenderer.on('check-updates-menu', callback),
@@ -102,19 +102,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     trackWebServerStart: (port) => ipcRenderer.invoke('diagnostics-track-webserver-start', port),
     trackAnalyticsOpen: () => ipcRenderer.invoke('diagnostics-track-analytics-open'),
     trackHelpPageOpen: () => ipcRenderer.invoke('diagnostics-track-help-page-open'),
-  },
-
-  // === LICENSING SYSTEM ===
-  licensing: {
-    init: () => ipcRenderer.invoke('licensing-init'),
-    getStatus: () => ipcRenderer.invoke('licensing-get-status'),
-    getLicenseInfo: () => ipcRenderer.invoke('licensing-get-status'), // Алиас для getStatus
-    getCurrentLicense: () => ipcRenderer.invoke('licensing-get-status'), // Ещё один алиас
-    checkLicense: (printerCount) => ipcRenderer.invoke('licensing-check', printerCount),
-    canAddPrinter: () => ipcRenderer.invoke('licensing-can-add-printer'),
-    activateLicense: (key) => ipcRenderer.invoke('licensing-activate', key),
-    requestLicense: (params) => ipcRenderer.invoke('licensing-request', params),
-    getHWID: () => ipcRenderer.invoke('licensing-get-hwid'),
   },
 
   // Tuya Smart Plug Management

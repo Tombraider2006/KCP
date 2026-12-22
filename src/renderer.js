@@ -179,12 +179,10 @@ async function initApp() {
   // ОПТИМИЗАЦИЯ: Сначала настраиваем обработчики (не требует await)
   if (window.electronAPI) {
     // Настраиваем обработчики меню
-    window.electronAPI.onMenuAddPrinter(() => {
-      openAddPrinterModal();
-    });
-
-    window.electronAPI.onMenuTestAll(() => {
-      testAllConnections();
+    window.electronAPI.onMenuSettings((section) => {
+      if (section === 'printers') startNetworkScan();
+      if (section === 'telegram') openTelegramSettingsModal();
+      if (section === 'smart-plugs') openSmartPlugsModal();
     });
 
     window.electronAPI.onShowTelegramHelpModal(() => {
@@ -266,11 +264,6 @@ async function initApp() {
   addConsoleMessage(t('panel_started'), 'info');
   addConsoleMessage(t('add_printers_hint'), 'info');
 
-  // Проверяем лицензию при запуске (если принтеров больше 10 в бесплатной версии)
-  await checkLicenseOnStartup();
-
-  // Делаем доступной глобально для вызова из licensing-ui.js при смене лицензии
-  window.checkLicenseOnStartup = checkLicenseOnStartup;
 
   // Запускаем периодические обновления
   startPeriodicUpdates();
@@ -644,8 +637,6 @@ function updateModalTranslations() {
   }
 
   // Обновляем кнопку управления принтерами в header
-  const managePrintersBtn = document.getElementById('managePrintersBtnText');
-  if (managePrintersBtn) managePrintersBtn.textContent = t('manage_printers');
 
   // Обновляем переводы для кнопки массовой печати
   const massPrintBtn = document.querySelector('[data-i18n="mass_print_btn"]');
@@ -985,30 +976,8 @@ async function addPrinter() {
     }
   }
 
-  // === ПРОВЕРКА ЛИЦЕНЗИИ ===
-  const licenseCheckSingle = await window.electronAPI.licensing.checkLicense(printers.length + 1);
-  if (!licenseCheckSingle?.canAddPrinter) {
-    const isRussian = document.documentElement.lang === 'ru' || currentLang === 'ru';
-
-    // Получаем текущую лицензию для получения лимита принтеров
-    const license = await window.electronAPI.licensing.getCurrentLicense();
-    const printerLimit = (license && typeof license.printerLimit === 'number')
-      ? license.printerLimit
-      : (license?.plan === 'professional' ? 100 : (license?.plan === 'trial' ? 500 : 10));
-
-    const proPrice = isRussian ? PRICING_CONFIG.RU.PROFESSIONAL : PRICING_CONFIG.EN.PROFESSIONAL;
-
-    const message = isRussian
-      ? `❌ Достигнут лимит лицензии (${printerLimit} принтеров).\n\nДля добавления новых принтеров приобретите лицензию:\n\n• 👑 Professional - ${proPrice.price} (${proPrice.period})\n\nНажмите кнопку "🔐 Лицензия" для получения.`
-      : `❌ License limit reached (${printerLimit} printers).\n\nTo add more printers, purchase a license:\n\n• 👑 Professional - ${proPrice.price} (${proPrice.period})\n\nClick "🔐 License" button to get one.`;
-    addConsoleMessage(message, 'error');
-    openLicensingModal();
-    return;
-  }
-
   // Маркируем время добавления
   printer.addedAt = Date.now();
-  printer.licenseDisabled = false;
   printers.push(printer);
   window.printers = printers; // Обновляем глобальную ссылку
   savePrintersToStorage();
@@ -1792,7 +1761,7 @@ function getBambuLabHelpContent(isRussian) {
             <div style="margin-bottom: 25px;">
                 <h4 style="color: #7ea8c8; margin-bottom: 10px;">⚙️ Шаг 4: Настройка в программе</h4>
                 <div style="background: rgba(0, 212, 255, 0.1); padding: 15px; border-radius: 8px; margin: 10px 0;">
-                    <p><strong>1.</strong> Нажмите кнопку "Добавить принтер" в программе</p>
+                    <p><strong>1.</strong> Откройте меню «Настройки» → «Управление принтерами» и нажмите «Добавить вручную»</p>
                     <p><strong>2.</strong> Выберите тип "Bambu Lab"</p>
                     <p><strong>3.</strong> Введите IP адрес принтера</p>
                     <p><strong>4.</strong> Введите Access Code</p>
@@ -2243,16 +2212,19 @@ async function openAboutModal() {
   const text = {
     aboutTitle: ru ? 'О программе' : 'About',
     aboutVersion: `3D Printer Control Panel ${version}`,
-    aboutUpdates: ru ? 'Проверить обновления' : 'Check for updates',
     aboutModified: ru
       ? 'Неофициальная доработанная версия (Rodov) на основе 1.6.54:'
       : 'Unofficial modified version (Rodov) based on 1.6.54:',
     aboutOriginal: ru
       ? 'Автор оригинальной программы — Tom Tomich (Tombraider2006):'
       : 'Original program by Tom Tomich (Tombraider2006):',
-    aboutTerms: ru ? 'Только для некоммерческого использования:' : 'Non-commercial use only:',
-    aboutLicenseFile: ru ? 'Лицензия (LICENSE.md)' : 'License (LICENSE.md)',
-    aboutLicenseKey: ru ? 'Лицензионный ключ' : 'License key',
+    aboutDonationware: ru
+      ? 'Shareware / Donationware: все функции доступны бесплатно, без ключей и ограничений. Если программа вам полезна, поддержите её автора:'
+      : 'Shareware / Donationware: every feature is free, with no keys or limits. If you find the program useful, please support its author:',
+    aboutTerms: ru
+      ? 'Для коммерческого использования нужна лицензия автора:'
+      : 'Commercial use requires a license from the author:',
+    aboutLicenseFile: ru ? 'Условия лицензии (LICENSE.md)' : 'License terms (LICENSE.md)',
     aboutClose: ru ? 'Закрыть' : 'Close',
   };
   for (const [id, value] of Object.entries(text)) document.getElementById(id).textContent = value;
@@ -3008,19 +2980,6 @@ function ensurePrinterType(printer) {
 async function testPrinterConnection(printer, isManualCheck = false) {
   ensurePrinterType(printer);
 
-  // Лицензирование: полностью блокируем опрос для отключенных по лицензии принтеров
-  if (printer.licenseDisabled) {
-    if (isManualCheck) {
-      addConsoleMessage(
-        t('license_printer_disabled').replace('{name}', printer.name),
-        'warning',
-      );
-      if (typeof openLicensingModal === 'function') {
-        openLicensingModal();
-      }
-    }
-    return false;
-  }
 
   if (printer.type === 'bambu') {
     return await testBambuLabConnection(printer, isManualCheck);
@@ -3033,19 +2992,6 @@ async function testPrinterConnection(printer, isManualCheck = false) {
 
 // Тестирование подключения к Bambu Lab принтеру
 async function testBambuLabConnection(printer, isManualCheck = false) {
-  // Лицензирование: блок для отключенных по лицензии
-  if (printer.licenseDisabled) {
-    if (isManualCheck) {
-      addConsoleMessage(
-        t('license_printer_disabled').replace('{name}', printer.name),
-        'warning',
-      );
-      if (typeof openLicensingModal === 'function') {
-        openLicensingModal();
-      }
-    }
-    return false;
-  }
   if (!isManualCheck) {
     const dueAt = nextRetryAt[printer.id] || 0;
     if (Date.now() < dueAt) {
@@ -3159,19 +3105,6 @@ async function handleBambuPrinterUpdate(updateData) {
 
 // Тестирование подключения к Klipper принтеру
 async function testKlipperConnection(printer, isManualCheck = false) {
-  // Лицензирование: блок для отключенных по лицензии
-  if (printer.licenseDisabled) {
-    if (isManualCheck) {
-      addConsoleMessage(
-        t('license_printer_disabled').replace('{name}', printer.name),
-        'warning',
-      );
-      if (typeof openLicensingModal === 'function') {
-        openLicensingModal();
-      }
-    }
-    return false;
-  }
   if (!isManualCheck) {
     const dueAt = nextRetryAt[printer.id] || 0;
     if (Date.now() < dueAt) {
@@ -3787,19 +3720,10 @@ function updatePrintersDisplay() {
         printer.hasConnectedWithoutAuth = true;
       }
 
-      const disabledBadge = printer.licenseDisabled
-        ? `<span class="badge badge-inactive">${t('inactive') || 'Inactive'}</span>`
-        : '';
-      const disabledClass = printer.licenseDisabled ? 'license-disabled' : '';
       return `
-        <div class="printer-card ${printer.status} ${disabledClass}" data-printer-id="${printer.id}" onclick="openPrinterWebInterface('${printer.id}')">
-            <div class="printer-header">
-                <div class="printer-name">${printer.name} ${disabledBadge} <small style="opacity: 0.7;">${printerTypeLabel}${authIndicator}</small></div>
-                <div class="printer-status status-${printer.status}">
-                    ${getStatusText(printer.status)} ${printer.connectionType ? `(${printer.connectionType})` : ''}
-                </div>
-            </div>
-            <div class="printer-info">
+        <div class="printer-card ${printer.status}" data-printer-id="${printer.id}" onclick="openPrinterWebInterface('${printer.id}')">
+            <div class="printer-main">
+                <div class="printer-name">${printer.name} <small style="opacity: 0.7;">${printerTypeLabel}${authIndicator}</small></div>
                 <div class="info-item">
                     <span>${t('address')}</span>
                     <span class="ip-address-large">${addressInfo}</span>
@@ -3811,12 +3735,6 @@ function updatePrintersDisplay() {
                 <div class="info-item">
                     <span>${t('file')}</span>
                     <span class="file-text">${getFileName(printer)}</span>
-                </div>
-                <div class="info-item">
-                    <span>${t('progress')}</span>
-                    <span class="progress-text-large ${getProgress(printer) === '100%' ? 'progress-100-animation' : ''}">
-                        ${getProgress(printer)}
-                    </span>
                 </div>
                 <div class="info-item">
                     <span>${t('temperatures')}</span>
@@ -3832,6 +3750,14 @@ function updatePrintersDisplay() {
                 `
                     : ''
                 }
+            </div>
+            <div class="printer-side">
+                <div class="printer-status status-${printer.status}">
+                    ${getStatusText(printer.status)} ${printer.connectionType ? `(${printer.connectionType})` : ''}
+                </div>
+                <div class="progress-text-large ${getProgress(printer) === '100%' ? 'progress-100-animation' : ''}">
+                    ${getProgress(printer)}
+                </div>
             </div>
         </div>
         `;
@@ -5637,9 +5563,7 @@ async function savePrintersToStorage() {
         ip: p.ip,
         type: p.type || 'klipper',
         order: p.order,
-        // Лицензирование и метаданные добавления
         addedAt: p.addedAt || Date.now(),
-        licenseDisabled: !!p.licenseDisabled,
       };
 
       // Klipper-specific fields
@@ -5751,7 +5675,7 @@ async function loadPrintersFromStorage() {
     printersData = stored ? JSON.parse(stored) : [];
   }
 
-  // Дешифруем чувствительные данные Bambu Lab + миграция полей addedAt/licenseDisabled
+  // Дешифруем чувствительные данные Bambu Lab + миграция поля addedAt
   printers = await Promise.all(
     (printersData || []).map(async (p, index) => {
       const printer = {
@@ -5763,8 +5687,6 @@ async function loadPrintersFromStorage() {
         order: p.order !== undefined ? p.order : index,
         // Миграция: если нет addedAt — расставляем по текущему порядку
         addedAt: p.addedAt || Date.now() - (printersData.length - index) * 1000,
-        // Миграция: явный boolean
-        licenseDisabled: !!p.licenseDisabled,
         // Сбрасываем флаг авторизации при загрузке
         requiresAuth: false,
         // Инициализируем флаг успешного подключения без авторизации
@@ -5828,95 +5750,9 @@ async function loadPrintersFromStorage() {
   // ОПТИМИЗАЦИЯ: Тестируем подключения асинхронно, не блокируя запуск
   setTimeout(() => {
     printers.forEach((printer) => {
-      // Пропускаем отключенные по лицензии
-      if (printer.licenseDisabled) return;
       testPrinterConnection(printer);
     });
   }, 500);
-}
-
-async function checkLicenseOnStartup() {
-  if (!window.electronAPI || !window.electronAPI.licensing) return;
-
-  try {
-    const licenseInfo = await window.electronAPI.licensing.getLicenseInfo();
-    const printerCount = printers.length;
-    const license = await window.electronAPI.licensing.getCurrentLicense();
-    const printerLimit = (license && typeof license.printerLimit === 'number')
-      ? license.printerLimit
-      : (license?.plan === 'professional' ? 100 : (license?.plan === 'trial' ? 500 : 10));
-
-    if (printerCount > printerLimit) {
-      // Сортируем по времени добавления: оставляем самые старые активными
-      const sorted = [...printers].sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
-      const toKeep = new Set(sorted.slice(0, printerLimit).map((p) => p.id));
-      const disabled = [];
-      printers.forEach((p) => {
-        const shouldDisable = !toKeep.has(p.id);
-        p.licenseDisabled = shouldDisable;
-        if (shouldDisable) {
-          disabled.push({ name: p.name, ip: p.ip });
-        }
-      });
-      await savePrintersToStorage();
-      updatePrintersDisplay();
-
-      showLicenseExceededModal(disabled, printerLimit);
-    } else {
-      // Лимит покрывает текущее количество — активируем все отключенные
-      let changed = false;
-      for (const p of printers) {
-        if (p.licenseDisabled) {
-          p.licenseDisabled = false;
-          changed = true;
-        }
-      }
-      if (changed) {
-        await savePrintersToStorage();
-        updatePrintersDisplay();
-      }
-    }
-  } catch (error) {
-    console.error('Error checking license on startup:', error);
-  }
-}
-
-function showLicenseExceededModal(disabledPrinters, printerLimit) {
-  if (!Array.isArray(disabledPrinters) || disabledPrinters.length === 0) return;
-  const isRussian = document.documentElement.lang === 'ru' || currentLang === 'ru';
-  const title = isRussian ? 'Ограничение лицензии' : 'License Limitation';
-  const subtitle = isRussian
-    ? `Достигнут лимит (${printerLimit}). Следующие принтеры отключены:`
-    : `Limit reached (${printerLimit}). The following printers are disabled:`;
-  const listItems = disabledPrinters.map((p) => `<li>${p.name} (${p.ip})</li>`).join('');
-  const licenseBtn = isRussian ? '🔐 Лицензия' : '🔐 License';
-  const closeBtn = isRussian ? 'Закрыть' : 'Close';
-
-  const existing = document.getElementById('licenseLimitModal');
-  if (existing) existing.remove();
-
-  const modal = document.createElement('div');
-  modal.id = 'licenseLimitModal';
-  modal.className = 'modal';
-  modal.innerHTML = `
-        <div class="modal-content" style="max-width: 640px;">
-            <div class="modal-header">
-                <h3>⚠️ ${title}</h3>
-                <span class="close" onclick="document.getElementById('licenseLimitModal').remove()">&times;</span>
-            </div>
-            <div class="modal-body">
-                <p style="margin-bottom: 10px;">${subtitle}</p>
-                <ul style="max-height: 220px; overflow:auto; padding-left: 18px;">
-                    ${listItems}
-                </ul>
-            </div>
-            <div class="modal-footer">
-                <button class="btn btn-primary" onclick="(function(){ if (typeof openLicensingModal === 'function') openLicensingModal(); document.getElementById('licenseLimitModal').remove(); })()">${licenseBtn}</button>
-                <button class="btn btn-secondary" onclick="document.getElementById('licenseLimitModal').remove()">${closeBtn}</button>
-            </div>
-        </div>
-    `;
-  document.body.appendChild(modal);
 }
 
 function startPeriodicUpdates() {
@@ -5927,10 +5763,6 @@ function startPeriodicUpdates() {
   // Создаем новые интервалы и сохраняем ссылки
   updateInterval = setInterval(async () => {
     for (const printer of printers) {
-      // Пропускаем лицензированно отключенные принтеры
-      if (printer.licenseDisabled) {
-        continue;
-      }
       if (printer.type === 'bambu') {
         // Bambu Lab uses MQTT, request status update
         if (
@@ -5993,7 +5825,7 @@ function startPeriodicUpdates() {
 
   retryInterval = setInterval(() => {
     printers.forEach((printer) => {
-      if (printer.status === 'offline' && !printer.licenseDisabled) {
+      if (printer.status === 'offline') {
         const dueAt = nextRetryAt[printer.id] || 0;
         if (Date.now() >= dueAt) {
           testPrinterConnection(printer);
@@ -6224,7 +6056,6 @@ async function loadTelegramSettings() {
   if (emergencyShutdownInput)
     emergencyShutdownInput.checked = telegramConfig.notifications.emergencyShutdown !== false;
 
-  updateTelegramStatusDisplay();
 
   // Update help button text after loading settings
   updateHelpButtons();
@@ -6277,7 +6108,6 @@ async function saveTelegramSettings() {
   } else {
     localStorage.setItem('telegramConfig', JSON.stringify(telegramConfig));
   }
-  updateTelegramStatusDisplay();
   addConsoleMessage('🤖 ' + t('telegram_saved'), 'info');
   closeTelegramSettingsModal();
 }
@@ -6353,17 +6183,6 @@ async function sendTelegramNotification(notification) {
     console.error('Failed to send Telegram message:', error);
     addConsoleMessage('❌ Failed to send Telegram message', 'error');
     return false;
-  }
-}
-
-function updateTelegramStatusDisplay() {
-  const telegramButton = document.querySelector('.btn-telegram');
-  if (telegramButton) {
-    if (telegramConfig.enabled && telegramConfig.botToken && telegramConfig.chatId) {
-      telegramButton.innerHTML = '🤖 Telegram <span class="telegram-status connected">✓</span>';
-    } else {
-      telegramButton.innerHTML = '🤖 Telegram <span class="telegram-status disconnected">✗</span>';
-    }
   }
 }
 
@@ -7327,31 +7146,6 @@ async function batchAddSelectedPrinters() {
       continue;
     }
 
-    // === ПРОВЕРКА ЛИЦЕНЗИИ перед добавлением каждого принтера ===
-    const licenseCheckBatch = await window.electronAPI.licensing.checkLicense(printers.length + 1);
-    if (!licenseCheckBatch?.canAddPrinter) {
-      // Восстанавливаем кнопку
-      if (batchAddBtn) {
-        batchAddBtn.innerHTML = originalBtnText;
-        batchAddBtn.disabled = false;
-      }
-
-      const isRussian = document.documentElement.lang === 'ru' || currentLang === 'ru';
-
-      // Получаем лимит принтеров из лицензии
-      const license = await window.electronAPI.licensing.getCurrentLicense();
-      const printerLimit = (license && typeof license.printerLimit === 'number')
-        ? license.printerLimit
-        : (license?.plan === 'professional' ? 100 : (license?.plan === 'trial' ? 500 : 10));
-
-      const message = isRussian
-        ? `❌ Достигнут лимит лицензии (${printerLimit} принтеров).\n\nДобавлено: ${addedCount} принтеров.\n\nДля добавления остальных приобретите лицензию:\n• 👑 Professional`
-        : `❌ License limit reached (${printerLimit} printers).\n\nAdded: ${addedCount} printers.\n\nTo add more, purchase a license:\n• 👑 Professional`;
-      addConsoleMessage(message, 'error');
-      openLicensingModal();
-      break; // Прерываем цикл
-    }
-
     // Генерируем уникальное имя
     const uniqueName = generateUniquePrinterName(printerData.name);
 
@@ -7362,8 +7156,7 @@ async function batchAddSelectedPrinters() {
       type: printerData.type || 'klipper',
       data: {}, // ⚡ КРИТИЧНО: инициализируем data пустым объектом
       status: 'offline', // ⚡ КРИТИЧНО: инициализируем статус
-      addedAt: Date.now(), // Время добавления для лицензирования
-      licenseDisabled: false, // Флаг деактивации по лицензии
+      addedAt: Date.now(), // Время добавления
     };
 
     // Klipper specific fields
@@ -7571,28 +7364,6 @@ async function importPrinters() {
             continue;
           }
 
-          // === ПРОВЕРКА ЛИЦЕНЗИИ перед добавлением каждого принтера ===
-          const licenseCheckImport = await window.electronAPI.licensing.checkLicense(
-            printers.length + 1,
-          );
-          if (!licenseCheckImport?.canAddPrinter) {
-            const isRussian = document.documentElement.lang === 'ru' || currentLang === 'ru';
-
-            // Получаем лимит принтеров из лицензии
-            const license = await window.electronAPI.licensing.getCurrentLicense();
-            const printerLimit = (license && typeof license.printerLimit === 'number')
-              ? license.printerLimit
-              : (license?.plan === 'professional' ? 100 : (license?.plan === 'trial' ? 500 : 10));
-
-            const message = isRussian
-              ? `❌ Достигнут лимит лицензии (${printerLimit} принтеров).\n\nИмпортировано: ${importedCount} принтеров.\n\nДля импорта остальных приобретите лицензию:\n• 👑 Professional`
-              : `❌ License limit reached (${printerLimit} printers).\n\nImported: ${importedCount} printers.\n\nTo import more, purchase a license:\n• 👑 Professional`;
-            addConsoleMessage(message, 'warning');
-            addConsoleMessage(message, 'error');
-            openLicensingModal();
-            break; // Прерываем импорт
-          }
-
           // Генерируем уникальное имя
           const uniqueName = generateUniquePrinterName(printerData.name);
 
@@ -7601,8 +7372,7 @@ async function importPrinters() {
             name: uniqueName,
             ip: printerData.ip,
             type: printerData.type || 'klipper',
-            addedAt: Date.now(), // Время добавления для лицензирования
-            licenseDisabled: false, // Флаг деактивации по лицензии
+            addedAt: Date.now(), // Время добавления
           };
 
           // Klipper specific fields
@@ -8898,10 +8668,7 @@ function showUpdateNotification(info) {
       '<span data-i18n="update_recommendation">We recommend updating to get the latest features and improvements.</span>';
   }
 
-  const downloadBtn = modal?.querySelector('[onclick="downloadUpdate()"]');
-  if (downloadBtn) {
-    downloadBtn.style.display = '';
-  }
+  setUpdateDownloadButton(true);
 
   // Применяем переводы
   updateInterfaceLanguage();
@@ -8939,12 +8706,17 @@ function closeUpdateModal() {
       infoBox.style.background = 'rgba(76, 175, 80, 0.1)';
       infoBox.style.borderLeft = '3px solid #4caf50';
     }
-
-    const downloadBtn = modal.querySelector('[onclick="downloadUpdate()"]');
-    if (downloadBtn) {
-      downloadBtn.style.display = '';
-    }
   }
+}
+
+// Зелёная кнопка — есть новая версия, серая и неактивная — версия последняя
+function setUpdateDownloadButton(hasUpdate) {
+  document.getElementById('updateDownloadBtn').disabled = !hasUpdate;
+  document.getElementById('updateDownloadText').dataset.i18n = hasUpdate
+    ? 'update_download'
+    : 'update_not_needed';
+  document.getElementById('updateLaterText').dataset.i18n = hasUpdate ? 'update_later' : 'close';
+  updateInterfaceLanguage();
 }
 
 /**
@@ -9043,7 +8815,6 @@ function showNoUpdateModal(info) {
   const titleEl = modal?.querySelector('.modal-header h2');
   const messageEl = modal?.querySelector('.info-box p:first-child strong');
   const recommendationEl = modal?.querySelector('.info-box p:last-child');
-  const downloadBtn = modal?.querySelector('[onclick="downloadUpdate()"]');
 
   if (currentVersionEl) currentVersionEl.textContent = info.currentVersion;
   if (latestVersionEl) latestVersionEl.textContent = info.currentVersion;
@@ -9075,10 +8846,7 @@ function showNoUpdateModal(info) {
     updateInterfaceLanguage();
   }
 
-  // Скрываем кнопку скачивания
-  if (downloadBtn) {
-    downloadBtn.style.display = 'none';
-  }
+  setUpdateDownloadButton(false);
 
   // Показываем модальное окно
   if (modal) {
