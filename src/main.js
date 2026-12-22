@@ -1,4 +1,14 @@
-import { app, BrowserWindow, ipcMain, shell, Menu, dialog } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  shell,
+  Menu,
+  dialog,
+  Tray,
+  nativeImage,
+  screen,
+} from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { readFileSync } from 'fs';
@@ -36,6 +46,8 @@ const reporter = new DiagnosticsReporter();
 
 let mainWindow;
 let tabsWindow = null;
+let tray = null;
+let isQuitting = false; // настоящий выход, а не закрытие окна в значок
 const printerTabs = new Map();
 
 const bambuConnections = new Map();
@@ -180,10 +192,7 @@ if (!gotTheLock) {
   app.quit();
 } else {
   app.on('second-instance', (event, commandLine, workingDirectory) => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    showMainWindow();
   });
 }
 
@@ -282,6 +291,8 @@ function createMainWindow() {
       nodeIntegration: false,
       contextIsolation: true,
       preload: path.resolve(__dirname, 'preload.cjs'),
+      // Свёрнутое в значок окно продолжает опрашивать принтеры в обычном темпе
+      backgroundThrottling: false,
     },
     icon: getIconPath(),
     title: `3D Printer Control Panel v${APP_VERSION}`,
@@ -299,6 +310,24 @@ function createMainWindow() {
   }
 
   createApplicationMenu();
+  createTray();
+
+  // Сворачиваем в значок у часов (если значок создать не удалось — как обычно, на панель задач)
+  mainWindow.on('minimize', () => {
+    if (tray) mainWindow.hide();
+  });
+
+  // Опция «При закрытии приложения — сворачивать»
+  mainWindow.on('close', (event) => {
+    if (isQuitting || !tray || !store.get('closeToTray', false)) return;
+    event.preventDefault();
+    mainWindow.hide();
+  });
+
+  // Завершение сеанса Windows не должно упираться в сворачивание
+  mainWindow.on('session-end', () => {
+    isQuitting = true;
+  });
 
   mainWindow.on('closed', () => {
     if (tabsWindow && !tabsWindow.isDestroyed()) {
@@ -307,6 +336,47 @@ function createMainWindow() {
     mainWindow = null;
   });
 }
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function createTray() {
+  if (tray) return;
+  try {
+    tray = new Tray(getIconPath());
+  } catch (error) {
+    console.error('[Tray] Could not create tray icon:', error);
+    return;
+  }
+  tray.setToolTip('3D Printer Control Panel');
+  tray.on('click', showMainWindow);
+  updateTrayMenu();
+}
+
+function updateTrayMenu() {
+  if (!tray) return;
+  const isRussian = getSavedLanguage() === 'ru';
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: isRussian ? 'Открыть' : 'Open', click: showMainWindow },
+      { type: 'separator' },
+      { label: isRussian ? 'Выход' : 'Quit', click: () => app.quit() },
+    ]),
+  );
+}
+
+// Картинку и подсказку готовит tray-status.js; в ответ — размер значка для текущего масштаба
+ipcMain.handle('update-tray', (event, { icon, tooltip }) => {
+  if (!tray) return null;
+  const image = nativeImage.createFromDataURL(icon);
+  if (!image.isEmpty()) tray.setImage(image);
+  tray.setToolTip(tooltip);
+  return Math.round(16 * screen.getPrimaryDisplay().scaleFactor);
+});
 
 function getIconPath() {
   switch (process.platform) {
@@ -343,6 +413,7 @@ function setLanguage(lang) {
 
   // Пересоздаем меню
   createApplicationMenu();
+  updateTrayMenu();
 
   // Уведомляем renderer процесс об изменении языка
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -424,6 +495,23 @@ function createApplicationMenu() {
     {
       label: isRussian ? 'Окно' : 'Window',
       submenu: [{ role: 'minimize' }, { role: 'close' }],
+    },
+    {
+      label: isRussian ? 'Опции' : 'Options',
+      submenu: [
+        {
+          label: isRussian
+            ? 'При закрытии приложения — сворачивать'
+            : 'Minimize to tray on close',
+          type: 'checkbox',
+          checked: store.get('closeToTray', false),
+          click: (menuItem) => {
+            const enabled = !store.get('closeToTray', false);
+            store.set('closeToTray', enabled);
+            menuItem.checked = enabled;
+          },
+        },
+      ],
     },
     {
       label: 'Language',
@@ -1922,12 +2010,7 @@ ipcMain.on('close-printer-tab', (event, printerId) => {
 // ОБРАБОТЧИК ДЛЯ ВОЗВРАТА НА ГЛАВНЫЙ ЭКРАН
 ipcMain.on('focus-main-window', (event) => {
   console.log('Focusing main window...');
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    if (mainWindow.isMinimized()) {
-      mainWindow.restore();
-    }
-    mainWindow.focus();
-  }
+  showMainWindow();
 });
 
 ipcMain.handle('get-app-version', () => {
@@ -3750,6 +3833,8 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', async () => {
+  isQuitting = true;
+
   // Stop web server
   if (webServer.isRunning) {
     try {

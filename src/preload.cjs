@@ -16,6 +16,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   removeAllListeners: (channel) => ipcRenderer.removeAllListeners(channel),
 
+  // Значок у часов
+  updateTray: (state) => ipcRenderer.invoke('update-tray', state),
+
   // Key-value storage API backed by electron-store in main process
   storeGet: (key, defaultValue) => ipcRenderer.invoke('store-get', key, defaultValue),
   storeSet: (key, value) => ipcRenderer.invoke('store-set', key, value),
