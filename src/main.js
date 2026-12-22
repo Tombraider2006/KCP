@@ -1797,6 +1797,7 @@ async function testBambuConnection(printerData) {
       return {
         success: true,
         protocol: adapter.usedProtocol,
+        status: adapter.getStatus(),
         data: adapter.printerData,
       };
     }

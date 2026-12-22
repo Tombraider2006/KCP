@@ -254,10 +254,11 @@ header {
 }
 
 /* ===== ЦВЕТА СТАТУСОВ: те же, что у счётчиков вверху и у значка возле часов ===== */
+/* При печати рамка «дышит» зелёным, процент зелёный, метка синяя */
 .printer-card.printing {
-  --status-rgb: 30, 127, 224;
-  --status-text: #6cb6ff;
-  --status-text-light: #1565c0;
+  --status-rgb: 40, 167, 69;
+  --status-text: #5dff8f;
+  --status-text-light: #2e7d32;
   --status-badge: #1976d2;
 }
 
@@ -332,11 +333,6 @@ header {
 /* ===== АНИМАЦИИ МИГАНИЯ ===== */
 .printer-card.printing {
   animation: blinkStatus 2s infinite;
-}
-
-.printer-card.ready,
-.printer-card.complete {
-  animation: blinkStatus 3s infinite;
 }
 
 .printer-card.paused,
@@ -492,7 +488,13 @@ header {
   font-weight: bold;
   line-height: 1;
   color: var(--status-text);
-  text-shadow: 0 0 10px rgba(var(--status-rgb), 0.5);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--status-text) 50%, transparent);
+}
+
+/* Свободному принтеру процент не нужен */
+.printer-card.ready .progress-text-large,
+.printer-card.complete .progress-text-large {
+  display: none;
 }
 
 .printer-card.offline .progress-text-large {

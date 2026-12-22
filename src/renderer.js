@@ -264,6 +264,8 @@ async function initApp() {
   addConsoleMessage(t('panel_started'), 'info');
   addConsoleMessage(t('add_printers_hint'), 'info');
 
+  // Опрашиваем все принтеры сразу, не дожидаясь интервала опроса
+  printers.forEach((printer) => testPrinterConnection(printer));
 
   // Запускаем периодические обновления
   startPeriodicUpdates();
@@ -3023,7 +3025,7 @@ async function testBambuLabConnection(printer, isManualCheck = false) {
     });
 
     if (result.success) {
-      printer.status = 'ready';
+      printer.status = result.status === 'offline' ? 'ready' : result.status;
       printer.connectionType = `MQTT (${result.protocol.toUpperCase()})`;
       printer.lastUpdate = new Date();
       printer.preferredProtocol = result.protocol;
@@ -3107,6 +3109,7 @@ async function testKlipperConnection(printer, isManualCheck = false) {
 
   let httpSuccess = false;
   let websocketSuccess = false;
+  let statusKnown = false;
 
   try {
     if (isManualCheck) allowKlipperLoginRetry(printer);
@@ -3129,7 +3132,7 @@ async function testKlipperConnection(printer, isManualCheck = false) {
       httpSuccess = true;
 
       addConsoleMessage(`✅ ${printer.name} - ${t('http_success')}`, 'info');
-      await getPrinterObjects(printer);
+      statusKnown = await getPrinterObjects(printer);
     } else if (response.status === 401 || response.status === 403) {
       // Логина и пароля нет либо принтер их не принял
       const reason = printer.authRejected ? 'klipper_auth_failed' : 'klipper_auth_desc';
@@ -3164,7 +3167,8 @@ async function testKlipperConnection(printer, isManualCheck = false) {
   }
 
   if (httpSuccess) {
-    printer.status = 'ready';
+    // Состояние уже получено от принтера: не затираем «печатает» статусом «свободен»
+    if (!statusKnown) printer.status = 'ready';
     connectionRetries[printer.id] = 0;
     retryAttempts[printer.id] = 0;
     nextRetryAt[printer.id] = 0;
@@ -3210,6 +3214,7 @@ async function discoverPrinterObjects(printer) {
   }
 }
 
+/** Запрашивает состояние принтера; true — получено. */
 async function getPrinterObjects(printer) {
   try {
     // Сначала получаем список всех доступных объектов
@@ -3259,14 +3264,17 @@ async function getPrinterObjects(printer) {
 
       updatePrinterStatus(printer);
       updatePrinterDisplay(printer);
+      debouncedUpdatePrintersCounter();
 
       debugPrinterData(printer, 'get objects');
+      return Boolean(data.result?.status?.print_stats);
     } else {
       throw new Error(`HTTP ${response.status}`);
     }
   } catch (error) {
     console.log(`${t('printer_objects_failed')} ${printer.name}:`, error);
   }
+  return false;
 }
 
 // 4.4. WebSocket Management
@@ -3402,9 +3410,21 @@ async function updatePrinterData(printer) {
   if (printer.connectionType === 'WebSocket') return;
 
   try {
+    // Камера и другие датчики, найденные при подключении
+    const sensors = (printer.availableObjects || []).filter((name) =>
+      /^(temperature_sensor|temperature_fan|heater_generic) /.test(name),
+    );
+    const objects = [
+      'print_stats',
+      'display_status',
+      'virtual_sdcard',
+      'extruder',
+      'heater_bed',
+      ...sensors,
+    ];
     const response = await klipperFetch(
       printer,
-      '/printer/objects/query?print_stats&display_status&virtual_sdcard&extruder&heater_bed',
+      `/printer/objects/query?${objects.join('&')}`,
       { timeout: CONFIG.CONNECTION_TIMEOUT },
     );
 
@@ -5180,6 +5200,13 @@ function getProgress(printer) {
   return `${percentage}%`;
 }
 
+/** Температура; красная, если нагреватель включён (задана цель). */
+function heaterTemperatureHtml(text, target, sensorKey = '') {
+  // У temperature_fan цель — порог охлаждения, а не нагрев
+  if (!(target > 0) || sensorKey.startsWith('temperature_fan ')) return text;
+  return `<span style="color: #ff4444; font-weight: bold;">${text}</span>`;
+}
+
 function getTemperatures(printer) {
   if (printer.status === 'offline') {
     return t('no_data');
@@ -5195,20 +5222,14 @@ function getTemperatures(printer) {
     const chamberTemp =
       temps.chamber !== null && temps.chamber !== undefined ? Math.round(temps.chamber) : null;
 
-    // Форматируем температуру сопла (красный если > 170°C)
-    let extruderHtml = `${t('nozzle')} `;
-    if (nozzleTemp > 170) {
-      extruderHtml += `<span style="color: #ff4444; font-weight: bold;">${nozzleTemp}°C</span>`;
-    } else {
-      extruderHtml += `${nozzleTemp}°C`;
-    }
+    let extruderHtml = `${t('nozzle')} ${heaterTemperatureHtml(`${nozzleTemp}°C`, nozzleTarget)}`;
     if (nozzleTarget) {
       extruderHtml += ` / ${nozzleTarget}°C`;
     }
 
     let result = extruderHtml;
 
-    result += ` | ${t('bed')} ${bedTemp}°C`;
+    result += ` | ${t('bed')} ${heaterTemperatureHtml(`${bedTemp}°C`, bedTarget)}`;
     if (bedTarget) {
       result += ` / ${bedTarget}°C`;
     }
@@ -5229,20 +5250,14 @@ function getTemperatures(printer) {
   const bedTemp = parseFloat(bed.temperature) || 0;
   const bedTarget = bed.target > 0 ? bed.target : '';
 
-  // Форматируем температуру сопла (красный если > 170°C)
-  let extruderHtml = `${t('nozzle')} `;
-  if (extruderTemp > 170) {
-    extruderHtml += `<span style="color: #ff4444; font-weight: bold;">${extruderTemp.toFixed(1)}°C</span>`;
-  } else {
-    extruderHtml += `${extruderTemp.toFixed(1)}°C`;
-  }
+  let extruderHtml = `${t('nozzle')} ${heaterTemperatureHtml(`${extruderTemp.toFixed(1)}°C`, extruderTarget)}`;
   if (extruderTarget) {
     extruderHtml += ` / ${extruderTarget}°C`;
   }
 
   let result = extruderHtml;
 
-  result += ` | ${t('bed')} ${bedTemp.toFixed(1)}°C`;
+  result += ` | ${t('bed')} ${heaterTemperatureHtml(`${bedTemp.toFixed(1)}°C`, bedTarget)}`;
   if (bedTarget) {
     result += ` / ${bedTarget}°C`;
   }
@@ -5286,7 +5301,7 @@ function getChamberTemperature(printer) {
 
     // Обычное отображение
     if (target && target > 0) {
-      return `${label}: ${tempValue}°C / ${Number(target).toFixed(1)}°C`;
+      return `${label}: ${heaterTemperatureHtml(`${tempValue}°C`, target, sensorKey)} / ${Number(target).toFixed(1)}°C`;
     }
     return `${label}: ${tempValue}°C`;
   }
@@ -5338,7 +5353,7 @@ function getChamberTemperature(printer) {
         // Если есть target (для heater_generic)
         const target = value.target;
         if (target && target > 0) {
-          return `${t('chamber')} ${Number(temp).toFixed(1)}°C / ${Number(target).toFixed(1)}°C`;
+          return `${t('chamber')} ${heaterTemperatureHtml(`${Number(temp).toFixed(1)}°C`, target, key)} / ${Number(target).toFixed(1)}°C`;
         }
 
         return `${t('chamber')} ${Number(temp).toFixed(1)}°C`;
@@ -5731,13 +5746,6 @@ async function loadPrintersFromStorage() {
       }
     }
   });
-
-  // ОПТИМИЗАЦИЯ: Тестируем подключения асинхронно, не блокируя запуск
-  setTimeout(() => {
-    printers.forEach((printer) => {
-      testPrinterConnection(printer);
-    });
-  }, 500);
 }
 
 function startPeriodicUpdates() {
