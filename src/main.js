@@ -12,8 +12,6 @@ import {
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { readFileSync } from 'fs';
-import https from 'https';
-import http from 'http';
 import os from 'os';
 import Store from 'electron-store';
 
@@ -30,6 +28,7 @@ import BambuLabAdapter from './bambu-printer-adapter.js';
 import TuyaAdapter from './tuya-adapter.js';
 import HomeAssistantAdapter from './homeassistant-adapter.js';
 import WebServer from './web-server.js';
+import { checkForUpdates } from './update-checker.js';
 import {
   initLicensing,
   getLicenseStatus,
@@ -81,8 +80,6 @@ let isWebServerEnabled = false;
 //      - showTelegramHelp() (514-952)
 //      - showBambuLabHelp() (953-1497)
 //  2.3 Update Checker (1499-1625)
-//      - checkForUpdatesAPI() (1499-1610)
-//      - compareVersions() (1611-1624)
 //  2.4 Tabs Window (1626-1738)
 //      - createTabsWindow() (1626-1670)
 //      - addPrinterTab() (1671-1712)
@@ -155,8 +152,6 @@ let isWebServerEnabled = false;
 //
 // DOMAIN 8: UPDATE CHECKER (Lines 3454-3557)
 //  8.1 Functions (3459-3555)
-//      - checkForUpdates() (3459-3527)
-//      - compareVersionsAPI() (3528-3545)
 //      - IPC handlers: check-for-updates, open-release-page
 //
 // DOMAIN 9: IPC GENERAL HANDLERS (Lines 1862-2028)
@@ -1585,128 +1580,6 @@ function showBambuLabHelp(isRussian) {
   `;
 
   helpWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(helpContent)}`);
-}
-
-async function checkForUpdatesAPI(isRussian) {
-  const currentVersion = APP_VERSION;
-
-  try {
-    // Показываем диалог "Проверка..."
-    const checkingMessage = isRussian ? 'Проверка обновлений...' : 'Checking for updates...';
-
-    console.log(checkingMessage);
-
-    // Делаем запрос к API сайта (вместо GitHub API)
-    const latestRelease = await new Promise((resolve, reject) => {
-      const options = {
-        hostname: 'tomich.fun',
-        path: '/api/latest-version',
-        method: 'GET',
-        headers: {
-          'User-Agent': '3D-Printer-Control-Panel',
-        },
-      };
-
-      const req = https.request(options, (res) => {
-        let data = '';
-
-        res.on('data', (chunk) => {
-          data += chunk;
-        });
-
-        res.on('end', () => {
-          if (res.statusCode === 200) {
-            try {
-              const info = JSON.parse(data);
-              // Преобразуем формат ответа к ожидаемому
-              resolve({
-                tag_name: 'v' + info.version,
-                name: info.name,
-                body: info.notes,
-                html_url: info.download_url || 'https://tomich.fun/download',
-              });
-            } catch (e) {
-              reject(new Error('Failed to parse response'));
-            }
-          } else {
-            reject(new Error(`HTTP ${res.statusCode}`));
-          }
-        });
-      });
-
-      req.on('error', (error) => {
-        reject(error);
-      });
-
-      req.setTimeout(10000, () => {
-        req.destroy();
-        reject(new Error('Request timeout'));
-      });
-
-      req.end();
-    });
-
-    // Получаем версию из тега (убираем 'v' если есть)
-    const latestVersion = latestRelease.tag_name.replace(/^v/, '');
-
-    // Сравниваем версии
-    const isNewer = compareVersions(latestVersion, currentVersion);
-
-    if (isNewer) {
-      const result = await dialog.showMessageBox(mainWindow, {
-        type: 'info',
-        title: isRussian ? 'Доступно обновление' : 'Update Available',
-        message: isRussian
-          ? `Доступна новая версия ${latestVersion}!\nТекущая версия: ${currentVersion}`
-          : `New version ${latestVersion} is available!\nCurrent version: ${currentVersion}`,
-        detail: isRussian
-          ? 'Хотите перейти на страницу загрузки?'
-          : 'Would you like to go to the download page?',
-        buttons: [isRussian ? 'Да' : 'Yes', isRussian ? 'Нет' : 'No'],
-        defaultId: 0,
-        cancelId: 1,
-      });
-
-      if (result.response === 0) {
-        shell.openExternal('https://tomich.fun/downloads');
-      }
-    } else {
-      dialog.showMessageBox(mainWindow, {
-        type: 'info',
-        title: isRussian ? 'Обновлений нет' : 'No Updates',
-        message: isRussian
-          ? `У вас установлена последняя версия (${currentVersion})`
-          : `You have the latest version (${currentVersion})`,
-        buttons: ['OK'],
-      });
-    }
-  } catch (error) {
-    console.error('Error checking for updates:', error);
-    dialog.showMessageBox(mainWindow, {
-      type: 'error',
-      title: isRussian ? 'Ошибка' : 'Error',
-      message: isRussian
-        ? 'Не удалось проверить обновления.\n\nВы можете проверить обновления вручную:\nhttps://tomich.fun/downloads'
-        : 'Failed to check for updates.\n\nYou can check manually at:\nhttps://tomich.fun/downloads',
-      detail: error.message,
-      buttons: ['OK'],
-    });
-  }
-}
-
-function compareVersions(v1, v2) {
-  const parts1 = v1.split('.').map(Number);
-  const parts2 = v2.split('.').map(Number);
-
-  for (let i = 0; i < Math.max(parts1.length, parts2.length); i++) {
-    const num1 = parts1[i] || 0;
-    const num2 = parts2[i] || 0;
-
-    if (num1 > num2) return true;
-    if (num1 < num2) return false;
-  }
-
-  return false;
 }
 
 function createTabsWindow() {
@@ -3565,98 +3438,10 @@ ipcMain.handle('update-printer-data', (event, printerId, data) => {
 // ===== UPDATE CHECKER =====
 
 /**
- * Проверка наличия обновлений через API сайта (вместо GitHub API)
- */
-async function checkForUpdates() {
-  return new Promise((resolve) => {
-    const options = {
-      hostname: 'tomich.fun',
-      path: '/api/latest-version',
-      method: 'GET',
-      headers: {
-        'User-Agent': '3D-Printer-Control-Panel',
-      },
-    };
-
-    const req = https.request(options, (res) => {
-      let data = '';
-
-      res.on('data', (chunk) => {
-        data += chunk;
-      });
-
-      res.on('end', () => {
-        try {
-          if (res.statusCode === 200) {
-            const info = JSON.parse(data);
-            const latestVersion = info.version; // Уже без 'v'
-            const currentVersion = APP_VERSION;
-
-            // Сравниваем версии
-            if (compareVersions(latestVersion, currentVersion) > 0) {
-              resolve({
-                hasUpdate: true,
-                latestVersion: latestVersion,
-                currentVersion: currentVersion,
-                releaseUrl: info.download_url || 'https://tomich.fun/download',
-                releaseNotes: info.notes,
-                releaseName: info.name,
-                publishedAt: info.published_at,
-              });
-            } else {
-              resolve({ hasUpdate: false, currentVersion: currentVersion });
-            }
-          } else {
-            console.log('[UpdateChecker] API returned status:', res.statusCode);
-            resolve({ hasUpdate: false, currentVersion: APP_VERSION });
-          }
-        } catch (error) {
-          console.error('[UpdateChecker] Error parsing response:', error);
-          resolve({ hasUpdate: false, currentVersion: APP_VERSION });
-        }
-      });
-    });
-
-    req.on('error', (error) => {
-      console.error('[UpdateChecker] Request error:', error);
-      resolve({ hasUpdate: false, currentVersion: APP_VERSION });
-    });
-
-    req.setTimeout(10000, () => {
-      req.destroy();
-      console.log('[UpdateChecker] Request timeout');
-      resolve({ hasUpdate: false, currentVersion: APP_VERSION });
-    });
-
-    req.end();
-  });
-}
-
-/**
- * Сравнение версий (semver) для API
- * @returns {number} 1 если v1 > v2, -1 если v1 < v2, 0 если равны
- */
-function compareVersionsAPI(v1, v2) {
-  const parts1 = v1.split('.').map(Number);
-  const parts2 = v2.split('.').map(Number);
-
-  for (let i = 0; i < Math.max(parts1.length, parts2.length); i++) {
-    const p1 = parts1[i] || 0;
-    const p2 = parts2[i] || 0;
-
-    if (p1 > p2) return 1;
-    if (p1 < p2) return -1;
-  }
-
-  return 0;
-}
-
-/**
  * IPC handler для проверки обновлений
  */
 ipcMain.handle('check-for-updates', async () => {
-  const updateInfo = await checkForUpdates();
-  return updateInfo;
+  return checkForUpdates(APP_VERSION);
 });
 
 /**
@@ -3810,12 +3595,16 @@ app.whenReady().then(async () => {
 
   // Проверка обновлений через 5 секунд после запуска
   setTimeout(async () => {
-    const updateInfo = await checkForUpdates();
-    if (updateInfo.hasUpdate && mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('update-available', updateInfo);
-      console.log(`[UpdateChecker] ✅ New version available: ${updateInfo.latestVersion}`);
-    } else {
-      console.log(`[UpdateChecker] ✅ Running latest version: ${APP_VERSION}`);
+    try {
+      const updateInfo = await checkForUpdates(APP_VERSION);
+      if (updateInfo.hasUpdate && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('update-available', updateInfo);
+        console.log(`[UpdateChecker] ✅ New version available: ${updateInfo.latestVersion}`);
+      } else {
+        console.log(`[UpdateChecker] ✅ Running latest version: ${APP_VERSION}`);
+      }
+    } catch (error) {
+      console.log('[UpdateChecker] Check failed:', error.message);
     }
   }, 5000);
 
