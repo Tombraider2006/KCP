@@ -120,15 +120,16 @@
             <h1>🖨️ 3D Printer Control Panel</h1>
           </div>
           <div class="printers-counter">
-            <span class="counter printing" data-i18n-title="counter_printing">🧊 <span id="count-printing">0</span></span>
-            <span class="counter offline" data-i18n-title="counter_offline">🔌 <span id="count-offline">0</span></span>
             <span class="counter ready" data-i18n-title="counter_ready">✅ <span id="count-ready">0</span></span>
+            <span class="counter printing" data-i18n-title="counter_printing">🖨️ <span id="count-printing">0</span></span>
             <span class="counter paused" data-i18n-title="counter_paused">⏸️ <span id="count-paused">0</span></span>
             <span class="counter error" data-i18n-title="counter_error">🚫 <span id="count-error">0</span></span>
+            <span class="counter offline" data-i18n-title="counter_offline">🔌 <span id="count-offline">0</span></span>
             <span
               class="counter theme-toggle"
               onclick="toggleTheme()"
               title="Toggle Theme"
+              data-i18n-title="toggle_theme"
               style="cursor: pointer"
             >
               <span id="themeIcon">🌙</span>
@@ -139,7 +140,7 @@
           <button class="btn btn-send-print" onclick="openMassPrintModal()">
             🖨️ <span data-i18n="mass_print_btn">Send to Print</span>
           </button>
-          <button class="btn btn-secondary" onclick="openAnalyticsModal()">
+          <button class="btn btn-analytics" onclick="openAnalyticsModal()">
             📈 <span id="analyticsBtnText">Analytics</span>
           </button>
           <button class="btn btn-web-server" id="webServerBtn" onclick="toggleWebServerModal()">
@@ -170,7 +171,7 @@
           <div id="printersContainer" class="printers-container"></div>
         </section>
 
-        <section class="card">
+        <section class="card" id="eventLogSection" hidden>
           <h2>📋 Event Log</h2>
           <div class="console">
             <div id="messageConsole" class="console-content"></div>
@@ -199,6 +200,7 @@
             href="https://github.com/Tombraider2006/KCP/blob/main/LICENSE.md"
             target="_blank"
             style="color: #888; text-decoration: underline"
+            data-i18n="license"
             >License</a
           >
         </p>
@@ -222,7 +224,7 @@
           </div>
           <div class="form-group">
             <label for="printerName" data-i18n="printer_name">Printer name:</label>
-            <input type="text" id="printerName" placeholder="My Printer" />
+            <input type="text" id="printerName" placeholder="My Printer" data-i18n-placeholder="my_printer" />
           </div>
           <div class="form-group">
             <label for="printerIP" data-i18n="ip_address">IP address:</label>
@@ -249,7 +251,7 @@
                   type="button"
                   class="toggle-visibility"
                   data-target="accessCode"
-                  title="Show/Hide"
+                  title="Show/Hide" data-i18n-title="show_hide"
                 >
                   👁️
                 </button>
@@ -271,7 +273,7 @@
                   type="button"
                   class="toggle-visibility"
                   data-target="serialNumber"
-                  title="Show/Hide"
+                  title="Show/Hide" data-i18n-title="show_hide"
                 >
                   👁️
                 </button>
@@ -307,7 +309,7 @@
         <div class="modal-body">
           <input type="hidden" id="editPrinterId" />
           <div class="form-group">
-            <label for="editPrinterType">Printer type:</label>
+            <label for="editPrinterType" data-i18n="printer_type">Printer type:</label>
             <select id="editPrinterType" onchange="togglePrinterTypeFields('edit')">
               <option value="klipper">Klipper (Moonraker)</option>
               <option value="bambu">Bambu Lab</option>
@@ -448,7 +450,7 @@
                   type="button"
                   class="toggle-visibility"
                   data-target="editAccessCode"
-                  title="Show/Hide"
+                  title="Show/Hide" data-i18n-title="show_hide"
                 >
                   👁️
                 </button>
@@ -470,7 +472,7 @@
                   type="button"
                   class="toggle-visibility"
                   data-target="editSerialNumber"
-                  title="Show/Hide"
+                  title="Show/Hide" data-i18n-title="show_hide"
                 >
                   👁️
                 </button>
@@ -521,7 +523,7 @@
                   type="button"
                   class="btn btn-small"
                   onclick="refreshTuyaDevicesInEdit()"
-                  title="Refresh"
+                  title="Refresh" data-i18n-title="refresh"
                 >
                   🔄
                 </button>
@@ -541,7 +543,7 @@
                   type="button"
                   class="btn btn-small"
                   onclick="refreshHAEntitiesInEdit()"
-                  title="Refresh"
+                  title="Refresh" data-i18n-title="refresh"
                 >
                   🔄
                 </button>
@@ -605,7 +607,9 @@
               placeholder="1234567890:ABCdefGHIjklMNopQRstUVwxyz"
             />
             <small>Get this from @BotFather in Telegram</small>
-            <small style="display: block; margin-top: 5px; color: #ffa726"
+            <small
+              style="display: block; margin-top: 5px; color: #ffa726"
+              data-i18n="tuya_secret_saved_hint"
               >💡 If saved, will be shown as dots (click to edit)</small
             >
           </div>
@@ -713,7 +717,7 @@
     <div id="analyticsModal" class="modal">
       <div class="modal-content" style="max-width: 1100px">
         <div class="modal-header">
-          <h3>📈 Analytics</h3>
+          <h3 data-i18n="analytics">📈 Analytics</h3>
           <span class="close" onclick="closeAnalyticsModal()">&times;</span>
         </div>
         <div class="modal-body">
@@ -724,10 +728,10 @@
             <div>
               <label id="analyticsPeriodLabel">Период:</label>
               <select id="analyticsPeriod">
-                <option value="1d">За день</option>
-                <option value="7d">За неделю</option>
-                <option value="30d">За месяц</option>
-                <option value="custom">Произвольный</option>
+                <option value="1d" data-i18n="period_day">За день</option>
+                <option value="7d" data-i18n="period_week">За неделю</option>
+                <option value="30d" data-i18n="period_month">За месяц</option>
+                <option value="custom" data-i18n="period_custom">Произвольный</option>
               </select>
             </div>
             <div>
@@ -786,6 +790,13 @@
               id="tabEnergyBtn"
             >
               Энергопотребление
+            </button>
+            <button
+              class="btn btn-secondary btn-small"
+              onclick="setAnalyticsTab('history')"
+              id="tabHistoryBtn"
+            >
+              📊 История
             </button>
             <button
               class="btn btn-secondary btn-small"
@@ -1204,11 +1215,12 @@
             "
           >
             <p style="margin: 0; font-size: 14px; color: #ffb84d">
-              ⚠️ <strong>Important:</strong> As of January 2025, Bambu Lab blocked third-party apps.
+              ⚠️ <span data-i18n-html="bambu_blocked_note"></span>
               <a
                 href="https://github.com/Tombraider2006/KCP/blob/main/docs/BAMBU_LAB_CONNECTION_TROUBLESHOOTING.md"
                 target="_blank"
                 style="color: #00d4ff"
+                data-i18n="read_more"
                 >Read more →</a
               >
             </p>
@@ -1229,7 +1241,6 @@
     <!-- Audio element for completion sound -->
     <audio id="completionSound" preload="auto">
       <source src="windows-xp-print-complete.mp3" type="audio/mpeg" />
-      Your browser does not support the audio element.
     </audio>
 
     <!-- Temperature Sensors Selection Modal -->
@@ -1297,7 +1308,7 @@
           </div>
         </div>
         <div class="modal-footer">
-          <button class="btn btn-primary" onclick="closeBambuLabHelpModal()">Close</button>
+          <button class="btn btn-primary" onclick="closeBambuLabHelpModal()" data-i18n="close">Close</button>
         </div>
       </div>
     </div>
@@ -1548,10 +1559,10 @@
             <div class="form-group">
               <label for="tuyaRegion" data-i18n="tuya_region">Region:</label>
               <select id="tuyaRegion">
-                <option value="https://openapi.tuyaeu.com">Europe</option>
-                <option value="https://openapi.tuyaus.com">USA</option>
-                <option value="https://openapi.tuyacn.com">China</option>
-                <option value="https://openapi.tuyain.com">India</option>
+                <option value="https://openapi.tuyaeu.com" data-i18n="region_europe">Europe</option>
+                <option value="https://openapi.tuyaus.com" data-i18n="region_usa">USA</option>
+                <option value="https://openapi.tuyacn.com" data-i18n="region_china">China</option>
+                <option value="https://openapi.tuyain.com" data-i18n="region_india">India</option>
               </select>
             </div>
 
@@ -1721,6 +1732,7 @@
               class="btn btn-secondary"
               onclick="testKlipperConnectionOnly()"
               style="margin-right: 10px"
+              data-i18n="test_without_auth"
             >
               🔍 Test without auth
             </button>
@@ -1852,6 +1864,7 @@
               ⚠️ This will cut power to the printer immediately. Make sure the print is complete or
               paused.
             </p>
+            <p id="powerOffHotNozzle" class="hot-nozzle-warning" hidden></p>
           </div>
           <div class="button-group">
             <button class="btn btn-secondary" onclick="closePowerOffConfirmModal()">
@@ -1960,9 +1973,9 @@
               border-radius: 6px;
             "
           >
-            <strong>Выбранный файл:</strong> <span id="massPrintFileName"></span><br />
-            <strong>Размер:</strong> <span id="massPrintFileSize"></span><br />
-            <strong>Выбрано принтеров:</strong> <span id="massPrintSelectedCount">0</span>
+            <strong data-i18n="mass_print_file">Выбранный файл:</strong> <span id="massPrintFileName"></span><br />
+            <strong data-i18n="mass_print_size">Размер:</strong> <span id="massPrintFileSize"></span><br />
+            <strong data-i18n="mass_print_count">Выбрано принтеров:</strong> <span id="massPrintSelectedCount">0</span>
           </div>
 
           <!-- Bambu Lab Info -->
@@ -1979,14 +1992,12 @@
           >
             <div style="display: flex; align-items: center; margin-bottom: 8px">
               <span style="font-size: 18px; margin-right: 8px">⚠️</span>
-              <strong style="color: #ff9800">Bambu Lab принтеры</strong>
+              <strong style="color: #ff9800" data-i18n="mass_print_bambu_title">Bambu Lab принтеры</strong>
             </div>
             <div style="color: #ccc; font-size: 13px; line-height: 1.4">
-              <strong>Ограничение:</strong> Автоматическая загрузка файлов пока не
-              поддерживается.<br />
-              <strong>Что работает:</strong> Запуск уже загруженных файлов.<br />
-              <strong>Как использовать:</strong> Загрузите файл через Bambu Studio, затем запустите
-              печать здесь.
+              <div data-i18n-html="mass_print_bambu_limit"></div>
+              <div data-i18n-html="mass_print_bambu_works"></div>
+              <div data-i18n-html="mass_print_bambu_how"></div>
             </div>
           </div>
 
@@ -2004,12 +2015,12 @@
           >
             <div style="display: flex; align-items: center; margin-bottom: 8px">
               <span style="font-size: 18px; margin-right: 8px">✅</span>
-              <strong style="color: #4caf50">Klipper принтеры</strong>
+              <strong style="color: #4caf50" data-i18n="mass_print_klipper_title">Klipper принтеры</strong>
             </div>
             <div style="color: #ccc; font-size: 13px; line-height: 1.4">
-              <strong>Полная поддержка:</strong> Автоматическая загрузка файлов и запуск печати.<br />
-              <strong>Протокол:</strong> Moonraker API (HTTP).<br />
-              <strong>Форматы:</strong> .gcode файлы.
+              <div data-i18n-html="mass_print_klipper_full"></div>
+              <div data-i18n-html="mass_print_klipper_protocol"></div>
+              <div data-i18n-html="mass_print_klipper_formats"></div>
             </div>
           </div>
         </div>
@@ -2039,8 +2050,10 @@
     <script src="../node_modules/chart.js/dist/chart.umd.js"></script>
 
     <script src="translations.js"></script>
+    <script src="help-content.js"></script>
     <script src="klipper-auth.js"></script>
     <script src="mass-print-manager.js"></script>
+    <script src="status-history.js"></script>
     <script src="renderer.js"></script>
     <script src="tray-status.js"></script>
   </body>

@@ -22,6 +22,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   removeAllListeners: (channel) => ipcRenderer.removeAllListeners(channel),
 
+  // Язык: строки нужны до показа окна, поэтому запрос синхронный
+  getLocalization: () => ipcRenderer.sendSync('get-localization'),
+
+  onEventLogVisible: (callback) =>
+    ipcRenderer.on('event-log-visible', (event, visible) => callback(visible)),
+
   // Значок у часов
   updateTray: (state) => ipcRenderer.invoke('update-tray', state),
 

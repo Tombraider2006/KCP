@@ -10,6 +10,7 @@ import path from 'path';
 import cors from 'cors';
 import { fileURLToPath } from 'url';
 import { StructuredPrinterManager } from './data-structures.js';
+import { t, getLocalization } from './localization.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -42,6 +43,15 @@ class WebServer {
     // Middleware
     this.app.use(cors());
     this.app.use(express.json());
+    // Строки web-интерфейса на языке программы
+    this.app.get('/localization.js', (req, res) => {
+      const { language, strings } = getLocalization();
+      const texts = Object.fromEntries(
+        Object.entries(strings).filter(([key]) => key.startsWith('web_ui_')),
+      );
+      const json = JSON.stringify({ language, texts }).replace(/</g, '\\u003c');
+      res.set('Cache-Control', 'no-store').type('js').send(`const LOCALIZATION = ${json};`);
+    });
     this.app.use(express.static(path.join(__dirname, 'web-interface')));
 
     // Создаем HTTP сервер
@@ -126,10 +136,10 @@ class WebServer {
         name: '3D Printer Control Panel API',
         version: '1.0.0',
         endpoints: {
-          '/api/printers': 'GET - Список всех принтеров',
-          '/api/printers/:id': 'GET - Данные конкретного принтера',
-          '/api/printers/:id/status': 'GET - Статус принтера',
-          '/api/health': 'GET - Проверка состояния сервера',
+          '/api/printers': 'GET - List of all printers',
+          '/api/printers/:id': 'GET - Data of one printer',
+          '/api/printers/:id/status': 'GET - Printer status',
+          '/api/health': 'GET - Server health check',
         },
       });
     });
@@ -186,7 +196,7 @@ class WebServer {
         if (!printerData) {
           return res.status(404).json({
             success: false,
-            error: 'Принтер не найден',
+            error: 'Printer not found',
           });
         }
 
@@ -211,7 +221,7 @@ class WebServer {
         if (!printerData) {
           return res.status(404).json({
             success: false,
-            error: 'Статус принтера не найден',
+            error: 'Printer status not found',
           });
         }
 
@@ -243,11 +253,11 @@ class WebServer {
         // Простой рендеринг markdown в HTML
         const html = `
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="${getLocalization().language}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Web-сервер - Документация</title>
+    <title>${t('web_ui_docs_title')}</title>
     <style>
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -298,14 +308,14 @@ class WebServer {
 <body>
     <pre>${markdown.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>
     <br><br>
-    <a href="/" style="color: #00d4ff;">← Вернуться к панели управления</a>
+    <a href="/" style="color: #00d4ff;">${t('web_ui_docs_back')}</a>
 </body>
 </html>
         `;
 
         res.send(html);
       } catch (error) {
-        res.status(404).send('Документация не найдена');
+        res.status(404).send(t('web_ui_docs_missing'));
       }
     });
   }

@@ -3,6 +3,7 @@
  * Использует HTTP REST API и WebSocket для связи с принтером
  */
 
+import { t } from './localization.js';
 import PrinterAdapter from './printer-adapter.js';
 
 class KlipperAdapter extends PrinterAdapter {
@@ -348,7 +349,7 @@ class KlipperAdapter extends PrinterAdapter {
    */
   getFileName() {
     if (this.printer.status === 'offline') {
-      return 'No connection';
+      return t('no_connection');
     }
 
     const printStats = this.printer.data.print_stats || {};
@@ -365,7 +366,7 @@ class KlipperAdapter extends PrinterAdapter {
 
     const emptyFilenameValues = [null, undefined, '', 'null', 'None', 'none'];
     if (emptyFilenameValues.includes(filename)) {
-      return 'No file';
+      return t('no_file');
     }
 
     try {
@@ -374,7 +375,7 @@ class KlipperAdapter extends PrinterAdapter {
     } catch (error) {
       return filename && filename.length > 25
         ? filename.substring(0, 25) + '...'
-        : filename || 'No file';
+        : filename || t('no_file');
     }
   }
 
@@ -452,27 +453,27 @@ class KlipperAdapter extends PrinterAdapter {
    */
   getStateText() {
     if (this.printer.status === 'offline') {
-      return 'Принтер offline';
+      return t('offline');
     }
 
     const printStats = this.printer.data.print_stats || {};
     const state = printStats.state || 'unknown';
 
     if (this.printer.status === 'printing' && state !== 'printing') {
-      return 'Печатает';
+      return t('printing_state');
     }
 
     const stateMap = {
-      ready: 'Готов',
-      printing: 'Печатает',
-      paused: 'Пауза',
-      error: 'Ошибка',
-      complete: 'Завершено',
-      cancelled: 'Отменено',
-      standby: 'Режим ожидания',
+      ready: t('ready_state'),
+      printing: t('printing_state'),
+      paused: t('paused_state'),
+      error: t('error_state'),
+      complete: t('complete_state'),
+      cancelled: t('cancelled_state'),
+      standby: t('standby_state'),
     };
 
-    return stateMap[state] || 'Готов';
+    return stateMap[state] || t('ready_state');
   }
 
   /**

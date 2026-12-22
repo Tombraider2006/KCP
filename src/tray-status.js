@@ -5,7 +5,7 @@
  * Порядок: ошибка → пауза → печать завершена (надо снять деталь) →
  * печатает (сначала тот, кто закончит раньше) → свободен → не в сети.
  */
-/* global printers, currentLang, klipperFetch */
+/* global printers, t, updateInfo, klipperFetch */
 
 const TRAY_REFRESH_MS = 2000;
 const TRAY_TOOLTIP_LIMIT = 127; // ограничение Windows
@@ -19,35 +19,6 @@ const TRAY_COLORS = {
   offline: '#6c757d',
 };
 const TRAY_PROGRESS_COLOR = '#1e7fe0';
-const TRAY_TEXT = {
-  ru: {
-    error: 'ошибка',
-    paused: 'пауза',
-    complete: 'готово, 100%',
-    printing: 'печать',
-    ready: 'свободен',
-    offline: 'не в сети',
-    empty: 'Нет принтеров',
-    left: 'ост.',
-    more: 'ещё',
-    h: 'ч',
-    m: 'мин',
-  },
-  en: {
-    error: 'error',
-    paused: 'paused',
-    complete: 'done, 100%',
-    printing: 'printing',
-    ready: 'idle',
-    offline: 'offline',
-    empty: 'No printers',
-    left: 'left',
-    more: 'more',
-    h: 'h',
-    m: 'min',
-  },
-};
-
 const SLICER_ESTIMATE_TTL = 10 * 60 * 1000; // файл могли заменить под тем же именем
 const SLICER_ESTIMATE_RETRY = 60 * 1000;
 const slicerEstimates = new WeakMap(); // принтер → { filename, seconds, expires }
@@ -147,18 +118,18 @@ function getTrayStates(list) {
     );
 }
 
-function getTrayTooltip(states, lang) {
-  const text = TRAY_TEXT[lang === 'ru' ? 'ru' : 'en'];
-  if (!states.length) return text.empty;
+function getTrayTooltip(states, hasUpdate = false) {
+  const header = hasUpdate ? [t('tray_update')] : [];
+  if (!states.length) return [...header, t('tray_empty')].join('\n');
 
   const lines = states.map((s) => {
     const name = s.name.length > 24 ? `${s.name.slice(0, 23)}…` : s.name;
-    let line = `${name}: ${text[s.status]}`;
+    let line = `${name}: ${t(`tray_${s.status}`)}`;
     if (s.percent !== null) line += ` ${s.percent}%`;
     if (s.status === 'printing' && s.minutesLeft !== null) {
       const minutes = Math.max(1, Math.round(s.minutesLeft));
       const hours = Math.floor(minutes / 60);
-      line += `, ${text.left} ${s.rough ? '~' : ''}${hours ? `${hours} ${text.h} ` : ''}${minutes % 60} ${text.m}`;
+      line += `, ${t('tray_left')} ${s.rough ? '~' : ''}${hours ? `${hours} ${t('tray_h')} ` : ''}${minutes % 60} ${t('tray_m')}`;
     }
     return line;
   });
@@ -166,12 +137,12 @@ function getTrayTooltip(states, lang) {
   // Не поместились все принтеры — показываем первые и число остальных
   for (let count = lines.length; count > 0; count--) {
     const rest = lines.length - count;
-    const shown = lines.slice(0, count);
-    if (rest) shown.push(`… ${text.more} ${rest}`);
+    const shown = [...header, ...lines.slice(0, count)];
+    if (rest) shown.push(`… ${t('tray_more')} ${rest}`);
     const tooltip = shown.join('\n');
     if (tooltip.length <= TRAY_TOOLTIP_LIMIT) return tooltip;
   }
-  return lines[0].slice(0, TRAY_TOOLTIP_LIMIT);
+  return [...header, lines[0]].join('\n').slice(0, TRAY_TOOLTIP_LIMIT);
 }
 
 /** Рисует значок: круг цвета состояния, у паузы «||», у ошибки «!»; у печати белый круг заполняется синим. */
@@ -229,7 +200,7 @@ let lastTrayKey = '';
 async function refreshTray() {
   printers.forEach(loadSlicerEstimate);
   const states = getTrayStates(printers);
-  const tooltip = getTrayTooltip(states, currentLang);
+  const tooltip = getTrayTooltip(states, Boolean(updateInfo?.hasUpdate));
   const first = states[0] || { status: 'offline', percent: null };
   const key = JSON.stringify([first.status, first.percent, tooltip, trayIconSize]);
   if (key === lastTrayKey) return;

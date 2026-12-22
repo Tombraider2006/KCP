@@ -3,6 +3,7 @@
  * Использует MQTT протокол для связи с принтером
  */
 
+import { t } from './localization.js';
 import PrinterAdapter from './printer-adapter.js';
 import mqtt from 'mqtt';
 
@@ -100,7 +101,7 @@ class BambuLabAdapter extends PrinterAdapter {
         client.end();
         reject(
           new Error(
-            `${protocol.toUpperCase()} connection timeout - превышено время ожидания подключения (10 сек)`,
+            `${protocol.toUpperCase()} - ${t('bambu_timeout')}`,
           ),
         );
       }, 10000);
@@ -138,20 +139,20 @@ class BambuLabAdapter extends PrinterAdapter {
         client.end();
 
         // Улучшенная диагностика ошибок
-        let errorMessage = `Ошибка подключения к Bambu Lab (${protocol.toUpperCase()}): `;
+        let errorMessage = `${t('bambu_error_prefix', { protocol: protocol.toUpperCase() })} `;
 
         if (error.code === 'ECONNREFUSED') {
           errorMessage +=
-            'Принтер недоступен. Проверьте IP адрес и убедитесь, что принтер включен.';
+            t('bambu_error_refused');
         } else if (error.code === 'ETIMEDOUT' || error.code === 'ESOCKETTIMEDOUT') {
-          errorMessage += 'Превышено время ожидания. Проверьте сетевое подключение и firewall.';
+          errorMessage += t('bambu_error_timeout');
         } else if (error.code === 'ENOTFOUND') {
-          errorMessage += 'Неверный IP адрес.';
+          errorMessage += t('bambu_error_ip');
         } else if (
           error.toString().includes('Not authorized') ||
           error.toString().includes('auth')
         ) {
-          errorMessage += 'Неверный Access Code. Проверьте код в настройках принтера.';
+          errorMessage += t('bambu_error_code');
         } else {
           errorMessage += error.message || error.toString();
         }
@@ -475,13 +476,13 @@ class BambuLabAdapter extends PrinterAdapter {
    */
   getFileName() {
     if (this.printer.status === 'offline') {
-      return 'No connection';
+      return t('no_connection');
     }
 
     const filename = this.printerData.print?.filename || this.printerData.print?.subtask_name;
 
     if (!filename || filename === '' || filename === 'null') {
-      return 'No file';
+      return t('no_file');
     }
 
     try {
@@ -545,15 +546,15 @@ class BambuLabAdapter extends PrinterAdapter {
     const status = this.getStatus();
 
     const stateMap = {
-      offline: 'Принтер offline',
-      ready: 'Готов',
-      printing: 'Печатает',
-      paused: 'Пауза',
-      complete: 'Завершено',
-      error: 'Ошибка',
+      offline: t('offline'),
+      ready: t('ready_state'),
+      printing: t('printing_state'),
+      paused: t('paused_state'),
+      complete: t('complete_state'),
+      error: t('error_state'),
     };
 
-    return stateMap[status] || 'Неизвестно';
+    return stateMap[status] || t('web_ui_unknown');
   }
 
   /**

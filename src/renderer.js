@@ -130,7 +130,7 @@ let chartInstances = {};
 let currentAnalyticsTab = 'eff';
 
 // Current language
-let currentLang = 'en';
+let currentLang = BROWSER_LANGUAGE; // язык выбирает главный процесс
 
 // 1.4. Telegram Configuration
 let telegramConfig = {
@@ -202,19 +202,20 @@ async function initApp() {
 
     // Слушаем изменения языка
     if (window.electronAPI.onLanguageChanged) {
-      window.electronAPI.onLanguageChanged(async (event, lang) => {
-        currentLang = lang; // Обновляем глобальную переменную
-        if (typeof updateLanguage === 'function') {
-          await updateLanguage(lang);
-        }
+      window.electronAPI.onLanguageChanged(() => {
+        loadLocalization();
+        currentLang = BROWSER_LANGUAGE;
         updateInterfaceLanguage();
         updatePrintersDisplay();
-        addConsoleMessage(
-          lang === 'ru' ? '🌐 Язык изменен на русский' : '🌐 Language changed to English',
-          'info',
-        );
+        if (document.getElementById('analyticsModal').style.display === 'block') {
+          populateAnalyticsPrinterSelect();
+          setAnalyticsTab(currentAnalyticsTab);
+        }
+        addConsoleMessage(t('language_changed'), 'info');
       });
     }
+
+    window.electronAPI.onEventLogVisible(showEventLog);
 
     // Обработчик запроса данных принтера для Bambu Lab интерфейса
     if (window.electronAPI.onGetPrinterData) {
@@ -231,34 +232,16 @@ async function initApp() {
     }
   }
 
-  // ОПТИМИЗАЦИЯ: Загружаем язык и данные параллельно
-  const loadLanguagePromise = (async () => {
-    if (window.electronAPI && window.electronAPI.storeGet) {
-      const savedLang = await window.electronAPI.storeGet('appLanguage', null);
-      if (savedLang) {
-        currentLang = savedLang; // Обновляем глобальную переменную
-        if (typeof updateLanguage === 'function') {
-          await updateLanguage(savedLang);
-        }
-      } else {
-        // Если нет сохраненного языка, определяем системный
-        currentLang = navigator.language.toLowerCase().includes('ru') ? 'ru' : 'en';
-      }
-    }
-  })();
-
-  const loadDataPromise = Promise.all([
+  await Promise.all([
     loadPrintersFromStorage(),
     loadTelegramSettings(),
     loadAnalytics(),
+    startStatusHistory(),
+    window.electronAPI.storeGet('showEventLog', false).then(showEventLog),
   ]);
-
-  // Ждем завершения загрузки языка и данных параллельно
-  await Promise.all([loadLanguagePromise, loadDataPromise]);
 
   // Обновляем интерфейс один раз
   updateInterfaceLanguage();
-  updateHelpButtons();
   updatePrintersDisplay();
 
   addConsoleMessage(t('panel_started'), 'info');
@@ -372,31 +355,9 @@ function debugPrinterData(printer, source) {
 }
 
 // Функция для обновления кнопок помощи
-async function updateHelpButtons() {
-  // Get current language
-  let currentLang = 'en'; // default
-  if (window.electronAPI && window.electronAPI.storeGet) {
-    currentLang = await window.electronAPI.storeGet('appLanguage', 'en');
-  }
-
-  // Check if interface is in Russian
-  const testElement = document.querySelector('[data-i18n="add_printer"]');
-  const isInterfaceRussian = testElement && testElement.textContent.includes('Добавить');
-
-  const isRussian =
-    isInterfaceRussian || currentLang === 'ru' || document.documentElement.lang === 'ru';
-
-  // Update Telegram Help button
-  const telegramHelpButton = document.querySelector('button[onclick="showTelegramHelpModal()"]');
-  if (telegramHelpButton) {
-    telegramHelpButton.textContent = isRussian ? '❓ Помощь' : '❓ Help';
-  }
-
-  // Update Bambu Lab Help button
-  const bambuHelpButton = document.querySelector('button[onclick="showBambuLabHelpModal()"]');
-  if (bambuHelpButton) {
-    bambuHelpButton.textContent = isRussian ? '❓ Помощь' : '❓ Help';
-  }
+// Журнал событий виден, только если включён в меню «Вид → Логи»
+function showEventLog(visible) {
+  document.getElementById('eventLogSection').hidden = !visible;
 }
 
 // Функция для обновления языка интерфейса
@@ -405,9 +366,6 @@ function updateInterfaceLanguage() {
 
   const headerTitle = document.querySelector('header h1');
   if (headerTitle) headerTitle.textContent = t('title');
-
-  // Update help buttons
-  updateHelpButtons();
 
   const intervalLabel = document.querySelector('.interval-selector label');
   if (intervalLabel) intervalLabel.textContent = t('polling_interval');
@@ -433,6 +391,15 @@ function updateInterfaceLanguage() {
       }
     }
   });
+
+  // Тексты с тегами: из файла языка пропускаются только простые, без атрибутов
+  document.querySelectorAll('[data-i18n-html]').forEach((element) => {
+    element.innerHTML = t(element.dataset.i18nHtml);
+  });
+  document.querySelectorAll('#pollingInterval option').forEach((option) => {
+    option.textContent = t('interval_sec', { n: option.value / 1000 });
+  });
+  localizeAnalyticsUi();
 
   // Update all elements with data-i18n-placeholder attributes
   const placeholderElements = document.querySelectorAll('[data-i18n-placeholder]');
@@ -460,22 +427,6 @@ function updateInterfaceLanguage() {
 
   const analyticsBtnText = document.getElementById('analyticsBtnText');
   if (analyticsBtnText) analyticsBtnText.textContent = t('analytics').replace('📈 ', '');
-
-  // Обновляем счетчик принтеров
-  const counter = document.querySelector('.printers-counter');
-  if (counter) {
-    const printingCounter = counter.querySelector('.counter.printing');
-    const offlineCounter = counter.querySelector('.counter.offline');
-    const readyCounter = counter.querySelector('.counter.ready');
-    const pausedCounter = counter.querySelector('.counter.paused');
-    const errorCounter = counter.querySelector('.counter.error');
-
-    if (printingCounter) printingCounter.innerHTML = `🖨️ <span id="count-printing">0</span>`;
-    if (offlineCounter) offlineCounter.innerHTML = `🔌 <span id="count-offline">0</span>`;
-    if (readyCounter) readyCounter.innerHTML = `✅ <span id="count-ready">0</span>`;
-    if (pausedCounter) pausedCounter.innerHTML = `⏸️ <span id="count-paused">0</span>`;
-    if (errorCounter) errorCounter.innerHTML = `🚫 <span id="count-error">0</span>`;
-  }
 
   // Обновляем модальные окна
   updateModalTranslations();
@@ -560,15 +511,9 @@ function updateModalTranslations() {
     const labelGaps = document.getElementById('labelInefficiencyGaps');
     const labelPauses = document.getElementById('labelInefficiencyPauses');
     if (labelGaps)
-      labelGaps.textContent = t('inefficiency_gaps') ||
-        ((document.documentElement.lang === 'ru' || currentLang === 'ru')
-          ? 'Простой между заданиями (gaps)'
-          : 'Idle between jobs (gaps)');
+      labelGaps.textContent = t('inefficiency_gaps');
     if (labelPauses)
-      labelPauses.textContent = t('inefficiency_pauses') ||
-        ((document.documentElement.lang === 'ru' || currentLang === 'ru')
-          ? 'Паузы во время печати'
-          : 'Pauses during print');
+      labelPauses.textContent = t('inefficiency_pauses');
     if (programStartSpan) programStartSpan.textContent = t('program_start');
     if (saveBtn) saveBtn.textContent = t('save');
     if (testBtn) testBtn.textContent = t('test_connection');
@@ -904,7 +849,7 @@ async function addPrinter() {
 
   if (!name || !ip) {
     // Показываем уведомление без блокировки
-    addConsoleMessage(t('fill_fields') || 'Please fill in all required fields', 'error');
+    addConsoleMessage(t('fill_fields'), 'error');
 
     // Разблокируем все поля после ошибки валидации
     unlockAddPrinterFields();
@@ -947,7 +892,7 @@ async function addPrinter() {
     const serialNumberInput = document.getElementById('serialNumber');
 
     if (!accessCodeInput || !serialNumberInput) {
-      addConsoleMessage('Please fill in Access Code and Serial Number', 'error');
+      addConsoleMessage(t('fill_bambu_credentials'), 'error');
       return;
     }
 
@@ -1300,34 +1245,9 @@ async function showBambuLabHelpModal() {
   content.innerHTML = '';
 
   // Set title
-  title.textContent = t('bambu_help_title') || 'Bambu Lab Printer Setup';
+  title.textContent = t('bambu_help_title');
 
-  // Get current language - try multiple sources
-  let currentLang = 'en'; // default
-
-  // Method 1: Try store
-  if (window.electronAPI && window.electronAPI.storeGet) {
-    currentLang = await window.electronAPI.storeGet('appLanguage', 'en');
-  }
-
-  // Method 2: Check if interface is in Russian by looking at translated text
-  const testElement = document.querySelector('[data-i18n="add_printer"]');
-  const isInterfaceRussian = testElement && testElement.textContent.includes('Добавить');
-
-  // Use the most reliable method
-  if (isInterfaceRussian || document.documentElement.lang === 'ru') {
-    currentLang = 'ru';
-  }
-
-  const isRussian = currentLang === 'ru';
-
-  content.innerHTML = getBambuLabHelpContent(isRussian);
-
-  // Update button text based on language
-  const bambuHelpButton = document.querySelector('button[onclick="showBambuLabHelpModal()"]');
-  if (bambuHelpButton) {
-    bambuHelpButton.textContent = isRussian ? '❓ Помощь' : '❓ Help';
-  }
+  content.innerHTML = getBambuLabHelpContent();
 
   modal.style.display = 'block';
 }
@@ -1429,7 +1349,7 @@ async function updateWebServerStatus() {
     });
   } catch (error) {
     console.error('Error updating web server status:', error);
-    addConsoleMessage('❌ Error updating web server status: ' + error.message, 'error');
+    addConsoleMessage(`❌ ${t('web_server_status_error')} ${error.message}`, 'error');
   }
 }
 
@@ -1449,12 +1369,12 @@ async function toggleWebServer() {
       const result = await window.electronAPI.stopWebServer();
       if (result.success) {
         addConsoleMessage(
-          '🛑 ' + (currentLang === 'ru' ? 'Web-сервер остановлен' : 'Web server stopped'),
+          '🛑 ' + t('web_server_stopped'),
           'success',
         );
       } else {
         addConsoleMessage(
-          '❌ ' + (currentLang === 'ru' ? 'Ошибка остановки: ' : 'Stop error: ') + result.error,
+          '❌ ' + `${t('web_server_stop_error')} ${result.error}`,
           'error',
         );
       }
@@ -1472,14 +1392,12 @@ async function toggleWebServer() {
         }
 
         addConsoleMessage(
-          '✅ ' +
-            (currentLang === 'ru' ? 'Web-сервер запущен на ' : 'Web server started at ') +
-            result.info.url,
+          `✅ ${t('web_server_started', { url: result.info.url })}`,
           'success',
         );
       } else {
         addConsoleMessage(
-          '❌ ' + (currentLang === 'ru' ? 'Ошибка запуска: ' : 'Start error: ') + result.error,
+          '❌ ' + `${t('web_server_start_error')} ${result.error}`,
           'error',
         );
       }
@@ -1489,7 +1407,7 @@ async function toggleWebServer() {
     await updateWebServerStatus();
   } catch (error) {
     console.error('Error toggling web server:', error);
-    addConsoleMessage('❌ Error: ' + error.message, 'error');
+    addConsoleMessage(`❌ ${t('error')}: ${error.message}`, 'error');
   } finally {
     // Разблокируем кнопку
     toggleBtn.disabled = false;
@@ -1505,18 +1423,18 @@ async function openWebInterfaceLink(event) {
     const result = await window.electronAPI.openWebInterface();
     if (result && result.success) {
       addConsoleMessage(
-        '✅ ' + (currentLang === 'ru' ? 'Открыт web-интерфейс' : 'Web interface opened'),
+        '✅ ' + t('web_interface_opened'),
         'success',
       );
     } else {
       addConsoleMessage(
-        '❌ ' + (currentLang === 'ru' ? 'Web-сервер не запущен' : 'Web server is not running'),
+        '❌ ' + t('web_server_not_running'),
         'error',
       );
     }
   } catch (error) {
     console.error('Error opening web interface:', error);
-    addConsoleMessage('❌ Error opening web interface: ' + error.message, 'error');
+    addConsoleMessage(`❌ ${t('web_interface_open_error')} ${error.message}`, 'error');
   }
 }
 
@@ -1533,16 +1451,14 @@ async function openWebServerHelp() {
     await window.electronAPI.openExternalLink(helpUrl);
     addConsoleMessage(
       '📖 ' +
-        (currentLang === 'ru'
-          ? 'Открыта документация по web-серверу'
-          : 'Web server documentation opened'),
+        t('web_docs_opened'),
       'info',
     );
   } catch (error) {
     console.error('Error opening help:', error);
     addConsoleMessage(
       '❌ ' +
-        (currentLang === 'ru' ? 'Ошибка открытия документации' : 'Error opening documentation'),
+        t('web_docs_error'),
       'error',
     );
   }
@@ -1557,316 +1473,6 @@ if (window.electronAPI && window.electronAPI.onWebServerStatus) {
       updateWebServerStatus();
     }
   });
-}
-
-function getTelegramHelpContent(isRussian) {
-  if (isRussian) {
-    return `
-            <h3 style="color: #00d4ff; margin-bottom: 20px;">🤖 Помощь по настройке Telegram бота</h3>
-            
-            <div style="margin-bottom: 25px;">
-                <h4 style="color: #7ea8c8; margin-bottom: 10px;">📋 Шаг 1: Создание бота в Telegram</h4>
-                <div style="background: rgba(0, 212, 255, 0.1); padding: 15px; border-radius: 8px; margin: 10px 0;">
-                    <p><strong>1.</strong> Откройте Telegram и найдите <strong>@BotFather</strong></p>
-                    <p><strong>2.</strong> Отправьте команду: <code style="background: #2d2d2d; color: #fff; padding: 4px 8px; border-radius: 4px;">/newbot</code></p>
-                    <p><strong>3.</strong> Следуйте инструкциям чтобы выбрать имя и username для вашего бота</p>
-                    <p><strong>4.</strong> После создания вы получите <strong>Токен бота</strong> - сохраните его!</p>
-                    <div style="background: rgba(0, 212, 255, 0.2); padding: 10px; border-radius: 6px; margin-top: 10px;">
-                        <strong>💡 Пример токена:</strong> <code style="background: #2d2d2d; color: #fff; padding: 4px 8px; border-radius: 4px;">1234567890:ABCdefGHIjklMNopQRstUVwxyz</code>
-                    </div>
-                </div>
-            </div>
-
-            <div style="margin-bottom: 25px;">
-                <h4 style="color: #7ea8c8; margin-bottom: 10px;">🆔 Шаг 2: Получение вашего Chat ID</h4>
-                <div style="background: rgba(0, 212, 255, 0.1); padding: 15px; border-radius: 8px; margin: 10px 0;">
-                    <p><strong>Для личного чата:</strong></p>
-                    <p><strong>1.</strong> Найдите бота <strong>@userinfobot</strong> в Telegram</p>
-                    <p><strong>2.</strong> Отправьте ему команду <code style="background: #2d2d2d; color: #fff; padding: 4px 8px; border-radius: 4px;">/start</code></p>
-                    <p><strong>3.</strong> Он покажет ваш Chat ID - скопируйте его</p>
-                    
-                    <p style="margin-top: 15px;"><strong>Для группы или канала:</strong></p>
-                    <p><strong>1.</strong> Добавьте вашего бота в группу/канал как администратора</p>
-                    <p><strong>2.</strong> Для канала: дайте боту права на публикацию сообщений</p>
-                    <p><strong>3.</strong> Отправьте любое сообщение в группу/канал</p>
-                    <p><strong>4.</strong> Откройте этот URL в браузере (замените YOUR_BOT_TOKEN):</p>
-                    <code style="background: #2d2d2d; color: #fff; padding: 8px; display: block; border-radius: 4px; margin: 8px 0; font-size: 12px;">https://api.telegram.org/botYOUR_BOT_TOKEN/getUpdates</code>
-                    <p><strong>5.</strong> Найдите объект "chat" и скопируйте значение "id" (будет отрицательным числом)</p>
-                    
-                    <div style="background: rgba(0, 212, 255, 0.2); padding: 10px; border-radius: 6px; margin-top: 10px;">
-                        <strong>💡 Примеры Chat ID:</strong><br>
-                        Личный чат: <code style="background: #2d2d2d; color: #fff; padding: 4px 8px; border-radius: 4px;">123456789</code><br>
-                        Группа/Канал: <code style="background: #2d2d2d; color: #fff; padding: 4px 8px; border-radius: 4px;">-1001234567890</code>
-                    </div>
-                </div>
-            </div>
-
-            <div style="margin-bottom: 25px;">
-                <h4 style="color: #7ea8c8; margin-bottom: 10px;">📢 Как добавить бота в канал</h4>
-                <div style="background: rgba(0, 212, 255, 0.1); padding: 15px; border-radius: 8px; margin: 10px 0;">
-                    <p><strong>1.</strong> Откройте ваш канал в Telegram</p>
-                    <p><strong>2.</strong> Нажмите на название канала → <strong>Администраторы</strong></p>
-                    <p><strong>3.</strong> Нажмите <strong>Добавить администратора</strong></p>
-                    <p><strong>4.</strong> Найдите вашего бота по имени и выберите его</p>
-                    <p><strong>5.</strong> Включите права: <strong>Публикация сообщений</strong></p>
-                    <p><strong>6.</strong> Нажмите <strong>Сохранить</strong></p>
-                    <div style="background: rgba(255, 193, 7, 0.2); padding: 10px; border-radius: 6px; margin-top: 10px;">
-                        <strong>⚠️ Важно:</strong> Без права "Публикация сообщений" бот не сможет отправлять уведомления в канал!
-                    </div>
-                </div>
-            </div>
-
-            <div style="margin-bottom: 25px;">
-                <h4 style="color: #7ea8c8; margin-bottom: 10px;">⚙️ Шаг 3: Настройка в программе</h4>
-                <div style="background: rgba(0, 212, 255, 0.1); padding: 15px; border-radius: 8px; margin: 10px 0;">
-                    <p><strong>1.</strong> Откройте настройки Telegram в программе</p>
-                    <p><strong>2.</strong> Вставьте ваш <strong>Токен бота</strong> в соответствующее поле</p>
-                    <p><strong>3.</strong> Вставьте ваш <strong>Chat ID</strong> в соответствующее поле</p>
-                    <p><strong>4.</strong> Нажмите "Test Connection" для проверки подключения</p>
-                    <p><strong>5.</strong> Нажмите "Save" для сохранения настроек</p>
-                </div>
-            </div>
-
-            <div style="background: rgba(255, 193, 7, 0.2); padding: 15px; border-radius: 8px; margin: 15px 0;">
-                <h4 style="color: #ffc107; margin-bottom: 10px;">⚠️ Важные замечания</h4>
-                <ul style="margin: 10px 0; padding-left: 20px;">
-                    <li>Никогда не делитесь токеном бота с другими людьми</li>
-                    <li>Chat ID может быть отрицательным для групп и каналов</li>
-                    <li>Для каналов добавьте бота как администратора</li>
-                    <li>Убедитесь что бот может отправлять сообщения</li>
-                </ul>
-            </div>
-        `;
-  } else {
-    return `
-            <h3 style="color: #00d4ff; margin-bottom: 20px;">🤖 Telegram Bot Setup Help</h3>
-            
-            <div style="margin-bottom: 25px;">
-                <h4 style="color: #7ea8c8; margin-bottom: 10px;">📋 Step 1: Create a bot in Telegram</h4>
-                <div style="background: rgba(0, 212, 255, 0.1); padding: 15px; border-radius: 8px; margin: 10px 0;">
-                    <p><strong>1.</strong> Open Telegram and find <strong>@BotFather</strong></p>
-                    <p><strong>2.</strong> Send command: <code style="background: #2d2d2d; color: #fff; padding: 4px 8px; border-radius: 4px;">/newbot</code></p>
-                    <p><strong>3.</strong> Follow instructions to choose name and username for your bot</p>
-                    <p><strong>4.</strong> After creation you will get <strong>Bot Token</strong> - save it!</p>
-                    <div style="background: rgba(0, 212, 255, 0.2); padding: 10px; border-radius: 6px; margin-top: 10px;">
-                        <strong>💡 Example token:</strong> <code style="background: #2d2d2d; color: #fff; padding: 4px 8px; border-radius: 4px;">1234567890:ABCdefGHIjklMNopQRstUVwxyz</code>
-                    </div>
-                </div>
-            </div>
-
-            <div style="margin-bottom: 25px;">
-                <h4 style="color: #7ea8c8; margin-bottom: 10px;">🆔 Step 2: Get your Chat ID</h4>
-                <div style="background: rgba(0, 212, 255, 0.1); padding: 15px; border-radius: 8px; margin: 10px 0;">
-                    <p><strong>For private chat:</strong></p>
-                    <p><strong>1.</strong> Find bot <strong>@userinfobot</strong> in Telegram</p>
-                    <p><strong>2.</strong> Send command <code style="background: #2d2d2d; color: #fff; padding: 4px 8px; border-radius: 4px;">/start</code></p>
-                    <p><strong>3.</strong> It will show your Chat ID - copy it</p>
-                    
-                    <p style="margin-top: 15px;"><strong>For group or channel:</strong></p>
-                    <p><strong>1.</strong> Add your bot to group/channel as administrator</p>
-                    <p><strong>2.</strong> For channel: give bot "Post Messages" permission</p>
-                    <p><strong>3.</strong> Send any message to group/channel</p>
-                    <p><strong>4.</strong> Open this URL in browser (replace YOUR_BOT_TOKEN):</p>
-                    <code style="background: #2d2d2d; color: #fff; padding: 8px; display: block; border-radius: 4px; margin: 8px 0; font-size: 12px;">https://api.telegram.org/botYOUR_BOT_TOKEN/getUpdates</code>
-                    <p><strong>5.</strong> Find "chat" object and copy "id" value (will be negative number)</p>
-                    
-                    <div style="background: rgba(0, 212, 255, 0.2); padding: 10px; border-radius: 6px; margin-top: 10px;">
-                        <strong>💡 Chat ID examples:</strong><br>
-                        Private chat: <code style="background: #2d2d2d; color: #fff; padding: 4px 8px; border-radius: 4px;">123456789</code><br>
-                        Group/Channel: <code style="background: #2d2d2d; color: #fff; padding: 4px 8px; border-radius: 4px;">-1001234567890</code>
-                    </div>
-                </div>
-            </div>
-
-            <div style="margin-bottom: 25px;">
-                <h4 style="color: #7ea8c8; margin-bottom: 10px;">📢 How to add bot to channel</h4>
-                <div style="background: rgba(0, 212, 255, 0.1); padding: 15px; border-radius: 8px; margin: 10px 0;">
-                    <p><strong>1.</strong> Open your channel in Telegram</p>
-                    <p><strong>2.</strong> Tap channel name → <strong>Administrators</strong></p>
-                    <p><strong>3.</strong> Tap <strong>Add Administrator</strong></p>
-                    <p><strong>4.</strong> Find your bot by name and select it</p>
-                    <p><strong>5.</strong> Enable permission: <strong>Post Messages</strong></p>
-                    <p><strong>6.</strong> Tap <strong>Save</strong></p>
-                    <div style="background: rgba(255, 193, 7, 0.2); padding: 10px; border-radius: 6px; margin-top: 10px;">
-                        <strong>⚠️ Important:</strong> Without "Post Messages" permission bot won't be able to send notifications to channel!
-                    </div>
-                </div>
-            </div>
-
-            <div style="margin-bottom: 25px;">
-                <h4 style="color: #7ea8c8; margin-bottom: 10px;">⚙️ Step 3: Setup in program</h4>
-                <div style="background: rgba(0, 212, 255, 0.1); padding: 15px; border-radius: 8px; margin: 10px 0;">
-                    <p><strong>1.</strong> Open Telegram settings in program</p>
-                    <p><strong>2.</strong> Paste your <strong>Bot Token</strong> in corresponding field</p>
-                    <p><strong>3.</strong> Paste your <strong>Chat ID</strong> in corresponding field</p>
-                    <p><strong>4.</strong> Click "Test Connection" to check connection</p>
-                    <p><strong>5.</strong> Click "Save" to save settings</p>
-                </div>
-            </div>
-
-            <div style="background: rgba(255, 193, 7, 0.2); padding: 15px; border-radius: 8px; margin: 15px 0;">
-                <h4 style="color: #ffc107; margin-bottom: 10px;">⚠️ Important notes</h4>
-                <ul style="margin: 10px 0; padding-left: 20px;">
-                    <li>Never share bot token with other people</li>
-                    <li>Chat ID can be negative for groups and channels</li>
-                    <li>For channels add bot as administrator</li>
-                    <li>Make sure bot can send messages</li>
-                </ul>
-            </div>
-        `;
-  }
-}
-
-function getBambuLabHelpContent(isRussian) {
-  if (isRussian) {
-    return `
-            <h3 style="color: #00d4ff; margin-bottom: 20px;">🎋 Настройка принтеров Bambu Lab</h3>
-            
-            <div style="margin-bottom: 25px;">
-                <h4 style="color: #7ea8c8; margin-bottom: 10px;">📋 Шаг 1: Подготовка принтера</h4>
-                <div style="background: rgba(0, 212, 255, 0.1); padding: 15px; border-radius: 8px; margin: 10px 0;">
-                    <p><strong>1.</strong> Включите принтер Bambu Lab</p>
-                    <p><strong>2.</strong> Убедитесь что принтер подключен к Wi-Fi</p>
-                    <p><strong>3.</strong> На экране принтера найдите IP адрес</p>
-                    <p><strong>4.</strong> Запомните или запишите IP адрес</p>
-                </div>
-            </div>
-
-            <div style="margin-bottom: 25px;">
-                <h4 style="color: #7ea8c8; margin-bottom: 10px;">🔐 Шаг 2: Получение Access Code</h4>
-                <div style="background: rgba(0, 212, 255, 0.1); padding: 15px; border-radius: 8px; margin: 10px 0;">
-                    <p><strong>1.</strong> Откройте мобильное приложение <strong>Bambu Handy</strong></p>
-                    <p><strong>2.</strong> Подключитесь к принтеру (если еще не подключены)</p>
-                    <p><strong>3.</strong> Перейдите в настройки принтера</p>
-                    <p><strong>4.</strong> Найдите раздел <strong>"LAN Mode"</strong> или <strong>"Access Code"</strong></p>
-                    <p><strong>5.</strong> Скопируйте код доступа</p>
-                </div>
-            </div>
-
-            <div style="margin-bottom: 25px;">
-                <h4 style="color: #7ea8c8; margin-bottom: 10px;">🆔 Шаг 3: Получение Serial Number</h4>
-                <div style="background: rgba(0, 212, 255, 0.1); padding: 15px; border-radius: 8px; margin: 10px 0;">
-                    <p><strong>1.</strong> В приложении Bambu Handy перейдите в настройки принтера</p>
-                    <p><strong>2.</strong> Найдите раздел <strong>"Device Info"</strong> или <strong>"Информация об устройстве"</strong></p>
-                    <p><strong>3.</strong> Скопируйте Serial Number (обычно начинается с букв, например: 01S00A1234567890)</p>
-                    <div style="background: rgba(0, 212, 255, 0.2); padding: 10px; border-radius: 6px; margin-top: 10px;">
-                        <strong>💡 Пример Serial Number:</strong> <code style="background: #2d2d2d; color: #fff; padding: 4px 8px; border-radius: 4px;">01S00A1234567890</code>
-                    </div>
-                </div>
-            </div>
-
-            <div style="margin-bottom: 25px;">
-                <h4 style="color: #7ea8c8; margin-bottom: 10px;">⚙️ Шаг 4: Настройка в программе</h4>
-                <div style="background: rgba(0, 212, 255, 0.1); padding: 15px; border-radius: 8px; margin: 10px 0;">
-                    <p><strong>1.</strong> Откройте меню «Настройки» → «Управление принтерами» и нажмите «Добавить вручную»</p>
-                    <p><strong>2.</strong> Выберите тип "Bambu Lab"</p>
-                    <p><strong>3.</strong> Введите IP адрес принтера</p>
-                    <p><strong>4.</strong> Введите Access Code</p>
-                    <p><strong>5.</strong> Введите Serial Number</p>
-                    <p><strong>6.</strong> Нажмите "Test Connection" для проверки</p>
-                    <p><strong>7.</strong> Нажмите "Save" для сохранения</p>
-                </div>
-            </div>
-
-            <div style="background: rgba(255, 193, 7, 0.2); padding: 15px; border-radius: 8px; margin: 15px 0;">
-                <h4 style="color: #ffc107; margin-bottom: 10px;">⚠️ Важные замечания</h4>
-                <ul style="margin: 10px 0; padding-left: 20px;">
-                    <li>Принтер должен быть в одной сети с компьютером</li>
-                    <li>Access Code может изменяться при перезагрузке принтера</li>
-                    <li>Serial Number остается постоянным</li>
-                    <li>Убедитесь что принтер включен и подключен к Wi-Fi</li>
-                    <li>Для старых прошивок (1.08.x) используется обычный MQTT</li>
-                    <li>Для новых прошивок (1.09+) используется MQTTS (зашифрованный)</li>
-                </ul>
-            </div>
-
-            <div style="background: rgba(40, 167, 69, 0.2); padding: 15px; border-radius: 8px; margin: 15px 0;">
-                <h4 style="color: #28a745; margin-bottom: 10px;">✅ Режим "LAN Only"</h4>
-                <p>Если у вас проблемы с подключением, попробуйте включить режим "LAN Only" в настройках принтера:</p>
-                <ul style="margin: 10px 0; padding-left: 20px;">
-                    <li>Откройте Bambu Handy</li>
-                    <li>Перейдите в настройки принтера</li>
-                    <li>Найдите "LAN Only Mode"</li>
-                    <li>Включите этот режим</li>
-                    <li>Перезагрузите принтер</li>
-                </ul>
-            </div>
-        `;
-  } else {
-    return `
-            <h3 style="color: #00d4ff; margin-bottom: 20px;">🎋 Bambu Lab Printer Setup</h3>
-            
-            <div style="margin-bottom: 25px;">
-                <h4 style="color: #7ea8c8; margin-bottom: 10px;">📋 Step 1: Prepare printer</h4>
-                <div style="background: rgba(0, 212, 255, 0.1); padding: 15px; border-radius: 8px; margin: 10px 0;">
-                    <p><strong>1.</strong> Turn on Bambu Lab printer</p>
-                    <p><strong>2.</strong> Make sure printer is connected to Wi-Fi</p>
-                    <p><strong>3.</strong> Find IP address on printer screen</p>
-                    <p><strong>4.</strong> Remember or write down the IP address</p>
-                </div>
-            </div>
-
-            <div style="margin-bottom: 25px;">
-                <h4 style="color: #7ea8c8; margin-bottom: 10px;">🔐 Step 2: Get Access Code</h4>
-                <div style="background: rgba(0, 212, 255, 0.1); padding: 15px; border-radius: 8px; margin: 10px 0;">
-                    <p><strong>1.</strong> Open mobile app <strong>Bambu Handy</strong></p>
-                    <p><strong>2.</strong> Connect to printer (if not already connected)</p>
-                    <p><strong>3.</strong> Go to printer settings</p>
-                    <p><strong>4.</strong> Find <strong>"LAN Mode"</strong> or <strong>"Access Code"</strong> section</p>
-                    <p><strong>5.</strong> Copy the access code</p>
-                </div>
-            </div>
-
-            <div style="margin-bottom: 25px;">
-                <h4 style="color: #7ea8c8; margin-bottom: 10px;">🆔 Step 3: Get Serial Number</h4>
-                <div style="background: rgba(0, 212, 255, 0.1); padding: 15px; border-radius: 8px; margin: 10px 0;">
-                    <p><strong>1.</strong> In Bambu Handy app go to printer settings</p>
-                    <p><strong>2.</strong> Find <strong>"Device Info"</strong> section</p>
-                    <p><strong>3.</strong> Copy Serial Number (usually starts with letters, e.g.: 01S00A1234567890)</p>
-                    <div style="background: rgba(0, 212, 255, 0.2); padding: 10px; border-radius: 6px; margin-top: 10px;">
-                        <strong>💡 Example Serial Number:</strong> <code style="background: #2d2d2d; color: #fff; padding: 4px 8px; border-radius: 4px;">01S00A1234567890</code>
-                    </div>
-                </div>
-            </div>
-
-            <div style="margin-bottom: 25px;">
-                <h4 style="color: #7ea8c8; margin-bottom: 10px;">⚙️ Step 4: Setup in program</h4>
-                <div style="background: rgba(0, 212, 255, 0.1); padding: 15px; border-radius: 8px; margin: 10px 0;">
-                    <p><strong>1.</strong> Click "Add Printer" button in program</p>
-                    <p><strong>2.</strong> Select "Bambu Lab" type</p>
-                    <p><strong>3.</strong> Enter printer IP address</p>
-                    <p><strong>4.</strong> Enter Access Code</p>
-                    <p><strong>5.</strong> Enter Serial Number</p>
-                    <p><strong>6.</strong> Click "Test Connection" to verify</p>
-                    <p><strong>7.</strong> Click "Save" to save</p>
-                </div>
-            </div>
-
-            <div style="background: rgba(255, 193, 7, 0.2); padding: 15px; border-radius: 8px; margin: 15px 0;">
-                <h4 style="color: #ffc107; margin-bottom: 10px;">⚠️ Important notes</h4>
-                <ul style="margin: 10px 0; padding-left: 20px;">
-                    <li>Printer must be on the same network as computer</li>
-                    <li>Access Code may change when printer reboots</li>
-                    <li>Serial Number remains constant</li>
-                    <li>Make sure printer is on and connected to Wi-Fi</li>
-                    <li>For old firmware (1.08.x) uses plain MQTT</li>
-                    <li>For new firmware (1.09+) uses MQTTS (encrypted)</li>
-                </ul>
-            </div>
-
-            <div style="background: rgba(40, 167, 69, 0.2); padding: 15px; border-radius: 8px; margin: 15px 0;">
-                <h4 style="color: #28a745; margin-bottom: 10px;">✅ "LAN Only" Mode</h4>
-                <p>If you have connection issues, try enabling "LAN Only" mode in printer settings:</p>
-                <ul style="margin: 10px 0; padding-left: 20px;">
-                    <li>Open Bambu Handy</li>
-                    <li>Go to printer settings</li>
-                    <li>Find "LAN Only Mode"</li>
-                    <li>Enable this mode</li>
-                    <li>Reboot printer</li>
-                </ul>
-            </div>
-        `;
-  }
 }
 
 function openClearAnalyticsModal() {
@@ -1885,6 +1491,7 @@ function closeClearAnalyticsModal() {
 
 async function confirmClearAnalytics() {
   analytics.events = [];
+  clearStatusHistory();
   await saveAnalytics();
   addConsoleMessage('📈 ' + t('analytics_cleared'), 'warning');
   closeClearAnalyticsModal();
@@ -1905,7 +1512,7 @@ async function clearPrinterAnalytics() {
   if (!printer) return;
 
   const confirmed = confirm(
-    `Удалить все данные аналитики для принтера "${printer.name}"?\n\nЭто действие необратимо!`,
+    t('clear_printer_confirm', { name: printer.name }),
   );
   if (!confirmed) return;
 
@@ -1914,13 +1521,15 @@ async function clearPrinterAnalytics() {
   const afterCount = analytics.events.length;
   const removed = beforeCount - afterCount;
 
+  clearStatusHistory((id) => id !== String(printerId));
+
   // Also clear wattage settings for this printer
   if (analytics.wattageByPrinter[printerId]) {
     delete analytics.wattageByPrinter[printerId];
   }
 
   await saveAnalytics();
-  addConsoleMessage(`🗑️ Удалено ${removed} событий аналитики для "${printer.name}"`, 'warning');
+  addConsoleMessage(`🗑️ ${t('clear_printer_done', { count: removed, name: printer.name })}`, 'warning');
 
   // Refresh analytics tab
   setAnalyticsTab(currentAnalyticsTab);
@@ -1936,7 +1545,7 @@ async function clearOrphanedAnalytics() {
   );
 
   if (orphanedEvents.length === 0) {
-    alert('Нет данных от удаленных принтеров.\n\nВсе события принадлежат текущим принтерам.');
+    alert(t('orphaned_none'));
     return;
   }
 
@@ -1950,11 +1559,11 @@ async function clearOrphanedAnalytics() {
 
   const orphanedPrinters = Object.keys(orphanedByPrinter);
   const message =
-    `Найдено ${orphanedEvents.length} событий от ${orphanedPrinters.length} удаленных принтеров:\n\n` +
+    `${t('orphaned_found', { events: orphanedEvents.length, printers: orphanedPrinters.length })}\n\n` +
     orphanedPrinters
-      .map((pid) => `• ${pid.substring(0, 10)}...: ${orphanedByPrinter[pid]} событий`)
+      .map((pid) => t('orphaned_line', { id: pid.substring(0, 10), count: orphanedByPrinter[pid] }))
       .join('\n') +
-    '\n\nУдалить эти данные?';
+    `\n\n${t('orphaned_confirm')}`;
 
   const confirmed = confirm(message);
   if (!confirmed) return;
@@ -1965,6 +1574,8 @@ async function clearOrphanedAnalytics() {
   analytics.events = analytics.events.filter((e) =>
     currentPrinterIds.includes(String(e.printerId)),
   );
+
+  clearStatusHistory((id) => currentPrinterIds.includes(id));
 
   // Clean up wattage settings for orphaned printers
   Object.keys(analytics.wattageByPrinter).forEach((pid) => {
@@ -1977,7 +1588,7 @@ async function clearOrphanedAnalytics() {
   const removed = beforeCount - afterCount;
 
   await saveAnalytics();
-  addConsoleMessage(`🧹 Удалено ${removed} событий от удаленных принтеров`, 'success');
+  addConsoleMessage(`🧹 ${t('orphaned_done', { count: removed })}`, 'success');
 
   // Refresh analytics tab
   setAnalyticsTab(currentAnalyticsTab);
@@ -2060,7 +1671,7 @@ async function deleteAllPrinters() {
     return;
   }
 
-  const confirmMessage = `⚠️ ${t('confirm_delete_all') || 'Are you sure you want to delete ALL printers?'}\n\n${t('this_cannot_be_undone') || 'This action cannot be undone!'}`;
+  const confirmMessage = `⚠️ ${t('confirm_delete_all')}\n\n${t('this_cannot_be_undone')}`;
 
   // Показываем уведомление и сразу удаляем (без блокирующего диалога)
   addConsoleMessage(`🗑️ ${confirmMessage}`, 'warning');
@@ -2099,11 +1710,12 @@ async function deleteAllPrinters() {
 
   // Очищаем аналитику
   analytics.events = [];
+  clearStatusHistory();
   analytics.wattageByPrinter = {};
 
   // Сохраняем изменения
   await savePrintersToStorage();
-  await saveAnalyticsToStorage();
+  await saveAnalytics();
 
   sortPrinters();
   updatePrintersDisplay();
@@ -2202,24 +1814,15 @@ async function handlePrinterTabAction(printerId, action, value) {
 
 // Окно «О программе»
 async function openAboutModal() {
-  const ru = currentLang === 'ru';
   const version = await window.electronAPI.getAppVersion();
   const text = {
-    aboutTitle: ru ? 'О программе' : 'About',
+    aboutTitle: t('about_title'),
     aboutVersion: `3D Printer Control Panel ${version}`,
-    aboutModified: ru
-      ? 'Неофициальная доработанная версия (Rodov) на основе 1.6.54:'
-      : 'Unofficial modified version (Rodov) based on 1.6.54:',
-    aboutOriginal: ru
-      ? 'Автор оригинальной программы — Tom Tomich (Tombraider2006):'
-      : 'Original program by Tom Tomich (Tombraider2006):',
-    aboutDonationware: ru
-      ? 'Shareware / Donationware: все функции доступны бесплатно, без ключей и ограничений'
-      : 'Shareware / Donationware: every feature is free, with no keys or limits',
-    aboutSupport: ru
-      ? 'Если программа вам полезна или Вы используете ее на коммерческой основе, поддержите её автора:'
-      : 'If you find the program useful or use it commercially, please support its author:',
-    aboutClose: ru ? 'Закрыть' : 'Close',
+    aboutModified: t('about_modified'),
+    aboutOriginal: t('about_original'),
+    aboutDonationware: t('about_donationware'),
+    aboutSupport: t('about_support'),
+    aboutClose: t('close'),
   };
   for (const [id, value] of Object.entries(text)) document.getElementById(id).textContent = value;
   document.getElementById('aboutModal').style.display = 'block';
@@ -2302,6 +1905,7 @@ function updatePrintersCounter() {
 // Функция для проверки изменений статусов и воспроизведения звуков
 function checkStatusChanges() {
   printers.forEach((printer) => {
+    recordPrinterStatus(printer);
     const previousStatus = previousStatuses[printer.id];
     const currentStatus = printer.status;
 
@@ -2869,13 +2473,13 @@ function drawIneffMarkers(canvasId, series) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = '#666';
     ctx.font = '14px sans-serif';
-    ctx.fillText(t('no_inefficiency') || 'No inefficiency events', 10, 20);
+    ctx.fillText(t('no_inefficiency'), 10, 20);
     return;
   }
 
   const labels = series.map((s) => {
     const date = new Date(s.day);
-    return date.toLocaleDateString('ru-RU', { month: 'short', day: 'numeric' });
+    return date.toLocaleDateString(currentLang, { month: 'short', day: 'numeric' });
   });
 
   const gapData = series.map((s) => (s.gapMinutes || 0).toFixed(1));
@@ -2887,7 +2491,7 @@ function drawIneffMarkers(canvasId, series) {
       labels: labels,
       datasets: [
         {
-          label: t('ineff_type_gap') || 'Gap',
+          label: t('ineff_type_gap'),
           data: gapData,
           backgroundColor: 'rgba(231, 76, 60, 0.7)',
           borderColor: 'rgba(231, 76, 60, 1)',
@@ -2896,7 +2500,7 @@ function drawIneffMarkers(canvasId, series) {
           maxBarThickness: 50, // Limit bar width
         },
         {
-          label: t('ineff_type_pause') || 'Pause',
+          label: t('ineff_type_pause'),
           data: pauseData,
           backgroundColor: 'rgba(230, 126, 34, 0.7)',
           borderColor: 'rgba(230, 126, 34, 1)',
@@ -2924,7 +2528,7 @@ function drawIneffMarkers(canvasId, series) {
             label: function (context) {
               const hours = Math.floor(context.parsed.y / 60);
               const mins = Math.round(context.parsed.y % 60);
-              return `${context.dataset.label}: ${hours}h ${mins}m`;
+              return `${context.dataset.label}: ${hours} ${t('time_h')} ${mins} ${t('time_m')}`;
             },
           },
         },
@@ -2996,7 +2600,7 @@ async function testBambuLabConnection(printer, isManualCheck = false) {
   if (!printer.accessCode || !printer.serialNumber) {
     if (isManualCheck) {
       addConsoleMessage(
-        `⚠️ ${printer.name} - ${t('bambu_missing_credentials') || 'Missing Access Code and Serial Number. Please edit printer settings.'}`,
+        `⚠️ ${printer.name} - ${t('bambu_missing_credentials')}`,
         'warning',
       );
     }
@@ -3012,7 +2616,7 @@ async function testBambuLabConnection(printer, isManualCheck = false) {
 
   try {
     // Test connection via main process (MQTT)
-    addConsoleMessage(`ℹ️ ${printer.name} - Connecting via MQTT...`, 'info');
+    addConsoleMessage(`ℹ️ ${printer.name} - ${t('mqtt_connecting')}`, 'info');
 
     const result = await window.electronAPI.testBambuConnection({
       id: printer.id,
@@ -3855,10 +3459,16 @@ function setAnalyticsTab(tab) {
             <div class="analytics-card" style="max-width: 900px; margin: 0 auto;">
                 <h3 style="margin-bottom: 20px; color: #00d4ff; text-align: center;">${t('analytics_help_title')}</h3>
                 <div class="analytics-help-content">
-                    ${t('analytics_help_content')}
+                    ${getAnalyticsHelpContent()}
                 </div>
             </div>
         `;
+    return;
+  }
+
+  if (tab === 'history') {
+    const { since, until } = getAnalyticsRange(period, custom);
+    renderStatusHistory(content, printerId, since, until);
     return;
   }
 
@@ -3874,7 +3484,7 @@ function setAnalyticsTab(tab) {
     if (dailyData.length === 0) {
       content.innerHTML = `
                 <div class="analytics-card">
-                    <div class="analytics-empty">${t('no_data_available') || 'No data available'}</div>
+                    <div class="analytics-empty">${t('no_data_available')}</div>
                 </div>
             `;
       return;
@@ -3908,21 +3518,21 @@ function setAnalyticsTab(tab) {
 
     const formatDate = (dayStr) => {
       const date = new Date(dayStr);
-      return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+      return date.toLocaleDateString(currentLang, { day: 'numeric', month: 'short' });
     };
 
     content.innerHTML = `
             <div class="analytics-grid">
                 <div class="analytics-card" style="grid-column: 1 / -1;">
-                    <h4 style="margin-bottom: 10px; color: #00d4ff;">${t('efficiency_overview') || 'Efficiency Overview'}</h4>
+                    <h4 style="margin-bottom: 10px; color: #00d4ff;">${t('efficiency_overview')}</h4>
                     <div style="height: 260px; position: relative;">
                         <canvas id="efficiencyComboChart"></canvas>
                     </div>
                 </div>
                 <div class="analytics-card">
-                    <h4 style="color: #2ecc71; margin-bottom: 15px;">📊 ${t('efficiency_stats') || 'Statistics'}</h4>
+                    <h4 style="color: #2ecc71; margin-bottom: 15px;">📊 ${t('efficiency_stats')}</h4>
                     <div class="info-item">
-                        <span>${t('avg_efficiency') || 'Average Efficiency'}:</span>
+                        <span>${t('avg_efficiency')}:</span>
                         <span style="color: ${avgEff >= 70 ? '#2ecc71' : avgEff >= 50 ? '#f39c12' : '#e74c3c'}; font-weight: bold; font-size: 18px;">
                             ${avgEff.toFixed(1)}%
                         </span>
@@ -3931,7 +3541,7 @@ function setAnalyticsTab(tab) {
                       bestDay
                         ? `
                     <div class="info-item">
-                        <span>🏆 ${t('best_day') || 'Best Day'}:</span>
+                        <span>🏆 ${t('best_day')}:</span>
                         <span style="color: #2ecc71;">${formatDate(bestDay)} (${maxEff.toFixed(1)}%)</span>
                     </div>
                     `
@@ -3941,36 +3551,36 @@ function setAnalyticsTab(tab) {
                       worstDay
                         ? `
                     <div class="info-item">
-                        <span>⚠️ ${t('worst_day') || 'Worst Day'}:</span>
+                        <span>⚠️ ${t('worst_day')}:</span>
                         <span style="color: #e74c3c;">${formatDate(worstDay)} (${minEff.toFixed(1)}%)</span>
                     </div>
                     `
                         : ''
                     }
                     <div class="info-item">
-                        <span>${t('total_days') || 'Total Days'}:</span>
+                        <span>${t('total_days')}:</span>
                         <span>${dailyData.length}</span>
                     </div>
                 </div>
                 <div class="analytics-card">
-                    <h4 style="color: #3498db; margin-bottom: 15px;">💡 ${t('efficiency_tips') || 'Tips'}</h4>
+                    <h4 style="color: #3498db; margin-bottom: 15px;">💡 ${t('efficiency_tips')}</h4>
                     <div style="font-size: 13px; line-height: 1.8; color: #aaa;">
                         ${
                           avgEff >= 70
                             ? `
-                            <p style="color: #2ecc71;">✅ ${t('eff_tip_good') || 'Excellent efficiency! Your printers are well utilized.'}</p>
+                            <p style="color: #2ecc71;">✅ ${t('eff_tip_good')}</p>
                         `
                             : avgEff >= 50
                               ? `
-                            <p style="color: #f39c12;">⚠️ ${t('eff_tip_medium') || "Good efficiency, but there's room for improvement."}</p>
-                            <p>• ${t('eff_tip_reduce_gaps') || 'Reduce gaps between prints'}</p>
-                            <p>• ${t('eff_tip_batch') || 'Consider batch printing'}</p>
+                            <p style="color: #f39c12;">⚠️ ${t('eff_tip_medium')}</p>
+                            <p>• ${t('eff_tip_reduce_gaps')}</p>
+                            <p>• ${t('eff_tip_batch')}</p>
                         `
                               : `
-                            <p style="color: #e74c3c;">❌ ${t('eff_tip_low') || 'Low efficiency detected.'}</p>
-                            <p>• ${t('eff_tip_check_ineff') || 'Check Inefficiency tab for details'}</p>
-                            <p>• ${t('eff_tip_schedule') || 'Optimize print scheduling'}</p>
-                            <p>• ${t('eff_tip_minimize') || 'Minimize idle time'}</p>
+                            <p style="color: #e74c3c;">❌ ${t('eff_tip_low')}</p>
+                            <p>• ${t('eff_tip_check_ineff')}</p>
+                            <p>• ${t('eff_tip_schedule')}</p>
+                            <p>• ${t('eff_tip_minimize')}</p>
                         `
                         }
                     </div>
@@ -4011,9 +3621,9 @@ function setAnalyticsTab(tab) {
             </div>
             <div class="analytics-card">
                 <h4>${t('energy_details_title')}</h4>
-                <div class="info-item"><span>${t('total_consumption')}:</span><span>${stats.kwhTotal.toFixed(2)} kWh</span></div>
+                <div class="info-item"><span>${t('total_consumption')}:</span><span>${stats.kwhTotal.toFixed(2)} ${t('unit_kwh')}</span></div>
                 <div class="info-item"><span>${t('energy_cost')}:</span><span>${stats.energyCost.toFixed(2)}${getCurrencySymbol(analytics.currency)}</span></div>
-                <div class="info-item"><span>${t('avg_daily')}:</span><span>${stats.kwhDailyAvg.toFixed(2)} kWh</span></div>
+                <div class="info-item"><span>${t('avg_daily')}:</span><span>${stats.kwhDailyAvg.toFixed(2)} ${t('unit_kwh')}</span></div>
                 <div class="info-item"><span>${t('cost_per_kwh')}:</span><span>${analytics.energyCostPerKwh.toFixed(2)}${getCurrencySymbol(analytics.currency)}</span></div>
             </div>
         </div>
@@ -4051,6 +3661,7 @@ function localizeAnalyticsUi() {
   if (bEnergy) bEnergy.textContent = t('tab_energy');
   if (bSettings) bSettings.textContent = t('tab_settings');
   if (bHelp) bHelp.textContent = t('analytics_help');
+  document.getElementById('tabHistoryBtn').textContent = t('tab_history');
 }
 
 function bindAnalyticsFilters() {
@@ -4086,7 +3697,7 @@ function populateAnalyticsPrinterSelect() {
   sel.innerHTML = '';
   const all = document.createElement('option');
   all.value = 'all';
-  all.textContent = t('all_printers') || 'Все принтеры';
+  all.textContent = t('all_printers');
   sel.appendChild(all);
   for (const p of printers) {
     const o = document.createElement('option');
@@ -4191,10 +3802,10 @@ function renderAnalyticsSettings() {
                 <button class="btn btn-primary" id="saveWattageBtn">💾 ${t('save_wattage')}</button>
             </div>
             <div class="form-group">
-                <button class="btn btn-danger" id="clearAnalyticsBtn">🧹 Очистить все данные аналитики</button>
+                <button class="btn btn-danger" id="clearAnalyticsBtn">🧹 ${t('clear_analytics')}</button>
             </div>
             <div class="form-group" style="margin-top: 25px; padding: 15px; background: rgba(46, 204, 113, 0.1); border: 1px solid rgba(46, 204, 113, 0.3); border-radius: 5px;">
-                <h5 style="color: #2ecc71; margin-bottom: 10px;">📥 Экспорт данных</h5>
+                <h5 style="color: #2ecc71; margin-bottom: 10px;">${t('export_data')}</h5>
                 <p style="font-size: 13px; color: #aaa; margin-bottom: 10px;">${t('export_analytics_hint')}</p>
                 <button class="btn btn-primary" id="exportAnalyticsBtn">${t('export_analytics')}</button>
             </div>
@@ -4273,12 +3884,14 @@ function getCurrencySymbol(code) {
 
 // 5.2. Metrics Calculation (исправлено 09.10.2025: timezone issue + initial state)
 
+function getAnalyticsRange(periodKey, customRange) {
+  if (periodKey === 'custom' && customRange) return { since: customRange.from, until: customRange.to };
+  const days = { '1d': 1, '30d': 30 }[periodKey] || 7;
+  return { since: Date.now() - days * 24 * 60 * 60 * 1000, until: Date.now() };
+}
+
 function computeAnalytics(periodKey, printerId, customRange) {
-  let since = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  if (periodKey === '1d') since = Date.now() - 24 * 60 * 60 * 1000;
-  if (periodKey === '30d') since = Date.now() - 30 * 24 * 60 * 60 * 1000;
-  if (periodKey === 'custom' && customRange) since = customRange.from;
-  const until = periodKey === 'custom' && customRange ? customRange.to : Date.now();
+  const { since, until } = getAnalyticsRange(periodKey, customRange);
 
   // Ensure printerId is string for consistent comparison
   const printerIdStr = String(printerId);
@@ -4525,11 +4138,7 @@ function computeAnalytics(periodKey, printerId, customRange) {
 
 function aggregateDailyEnergy(periodKey, printerId, customRange, withRaw) {
   // Build daily buckets
-  let since = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  if (periodKey === '1d') since = Date.now() - 24 * 60 * 60 * 1000;
-  if (periodKey === '30d') since = Date.now() - 30 * 24 * 60 * 60 * 1000;
-  if (periodKey === 'custom' && customRange) since = customRange.from;
-  const until = periodKey === 'custom' && customRange ? customRange.to : Date.now();
+  const { since, until } = getAnalyticsRange(periodKey, customRange);
   const dayMs = 24 * 60 * 60 * 1000;
   const buckets = {};
   const push = (ts, printing) => {
@@ -4712,7 +4321,7 @@ function drawEnergyChart(canvasId, series) {
 
   const labels = series.map((s) => {
     const date = new Date(s.day);
-    return date.toLocaleDateString('ru-RU', { month: 'short', day: 'numeric' });
+    return date.toLocaleDateString(currentLang, { month: 'short', day: 'numeric' });
   });
 
   const data = series.map((s) => s.kwh.toFixed(2));
@@ -4723,7 +4332,7 @@ function drawEnergyChart(canvasId, series) {
       labels: labels,
       datasets: [
         {
-          label: t('energy_consumption_kwh') || 'Energy (kWh)',
+          label: t('energy_consumption_kwh'),
           data: data,
           backgroundColor: 'rgba(52, 152, 219, 0.7)',
           borderColor: 'rgba(52, 152, 219, 1)',
@@ -4782,7 +4391,7 @@ function drawEfficiencyLine(canvasId, series) {
 
   const labels = series.map((s) => {
     const date = new Date(s.day);
-    return date.toLocaleDateString('ru-RU', { month: 'short', day: 'numeric' });
+    return date.toLocaleDateString(currentLang, { month: 'short', day: 'numeric' });
   });
 
   const data = series.map((s) => s.eff.toFixed(1));
@@ -4793,7 +4402,7 @@ function drawEfficiencyLine(canvasId, series) {
       labels: labels,
       datasets: [
         {
-          label: t('kpi_efficiency') || 'Efficiency (%)',
+          label: t('kpi_efficiency'),
           data: data,
           borderColor: 'rgba(142, 68, 173, 1)',
           backgroundColor: 'rgba(142, 68, 173, 0.1)',
@@ -4871,7 +4480,7 @@ function drawEfficiencyComboChart(canvasId, series) {
 
   const labels = series.map((s) => {
     const date = new Date(s.day);
-    return date.toLocaleDateString('ru-RU', { month: 'short', day: 'numeric' });
+    return date.toLocaleDateString(currentLang, { month: 'short', day: 'numeric' });
   });
 
   const printHours = series.map((s) => (s.printMs / (1000 * 60 * 60)).toFixed(2));
@@ -4887,7 +4496,7 @@ function drawEfficiencyComboChart(canvasId, series) {
       labels: labels,
       datasets: [
         {
-          label: t('kpi_print_time') || 'Print Time',
+          label: t('kpi_print_time'),
           data: printHours,
           backgroundColor: 'rgba(46, 204, 113, 0.7)',
           borderColor: 'rgba(46, 204, 113, 1)',
@@ -4897,7 +4506,7 @@ function drawEfficiencyComboChart(canvasId, series) {
           yAxisID: 'y',
         },
         {
-          label: t('kpi_idle_time') || 'Idle Time',
+          label: t('kpi_idle_time'),
           data: idleHours,
           backgroundColor: 'rgba(52, 152, 219, 0.7)',
           borderColor: 'rgba(52, 152, 219, 1)',
@@ -4907,7 +4516,7 @@ function drawEfficiencyComboChart(canvasId, series) {
           yAxisID: 'y',
         },
         {
-          label: t('kpi_efficiency') || 'Efficiency',
+          label: t('kpi_efficiency'),
           data: effData,
           type: 'line',
           borderColor: 'rgba(241, 196, 15, 1)',
@@ -4947,7 +4556,7 @@ function drawEfficiencyComboChart(canvasId, series) {
               if (context.dataset.yAxisID === 'y1') {
                 return `${context.dataset.label}: ${context.parsed.y}%`;
               }
-              return `${context.dataset.label}: ${context.parsed.y}h`;
+              return `${context.dataset.label}: ${context.parsed.y} ${t('time_h')}`;
             },
           },
         },
@@ -4962,13 +4571,13 @@ function drawEfficiencyComboChart(canvasId, series) {
             color: '#888',
             font: { size: 11 },
             callback: function (value) {
-              return value + 'h';
+              return `${value} ${t('time_h')}`;
             },
           },
           grid: { color: 'rgba(255, 255, 255, 0.1)' },
           title: {
             display: true,
-            text: t('hours') || 'Hours',
+            text: t('hours'),
             color: '#888',
           },
         },
@@ -4988,7 +4597,7 @@ function drawEfficiencyComboChart(canvasId, series) {
           grid: { drawOnChartArea: false },
           title: {
             display: true,
-            text: t('kpi_efficiency') || 'Efficiency %',
+            text: t('kpi_efficiency'),
             color: '#888',
           },
         },
@@ -5023,9 +4632,10 @@ function formatDuration(ms) {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
-  if (h > 0) return `${h}h ${m}m ${sec}s`;
-  if (m > 0) return `${m}m ${sec}s`;
-  return `${sec}s`;
+  const seconds = `${sec} ${t('time_s')}`;
+  if (h > 0) return `${h} ${t('time_h')} ${m} ${t('time_m')} ${seconds}`;
+  if (m > 0) return `${m} ${t('time_m')} ${seconds}`;
+  return seconds;
 }
 
 function updatePrinterDisplay(printer) {
@@ -5200,11 +4810,25 @@ function getProgress(printer) {
   return `${percentage}%`;
 }
 
-/** Температура; красная, если нагреватель включён (задана цель). */
-function heaterTemperatureHtml(text, target, sensorKey = '') {
+// Ниже этих температур принтер можно выключать: сопло уже не забьётся и не обожжёт
+const SAFE_TEMPERATURE = { nozzle: 50, bed: 40, chamber: 40 };
+
+/**
+ * Температура; красная, пока нагреватель включён (задана цель)
+ * или пока он не остыл до безопасной температуры safeLimit.
+ */
+function heaterTemperatureHtml(text, temperature, target, safeLimit = Infinity, sensorKey = '') {
   // У temperature_fan цель — порог охлаждения, а не нагрев
-  if (!(target > 0) || sensorKey.startsWith('temperature_fan ')) return text;
+  const heating = target > 0 && !sensorKey.startsWith('temperature_fan ');
+  if (!heating && !(temperature > safeLimit)) return text;
   return `<span style="color: #ff4444; font-weight: bold;">${text}</span>`;
+}
+
+/** Температура сопла (0 — неизвестна). */
+function getNozzleTemperature(printer) {
+  const temperature =
+    printer.type === 'bambu' ? printer.data?.temps?.nozzle : printer.data?.extruder?.temperature;
+  return printer.status === 'offline' ? 0 : Number(temperature) || 0;
 }
 
 function getTemperatures(printer) {
@@ -5222,20 +4846,20 @@ function getTemperatures(printer) {
     const chamberTemp =
       temps.chamber !== null && temps.chamber !== undefined ? Math.round(temps.chamber) : null;
 
-    let extruderHtml = `${t('nozzle')} ${heaterTemperatureHtml(`${nozzleTemp}°C`, nozzleTarget)}`;
+    let extruderHtml = `${t('nozzle')} ${heaterTemperatureHtml(`${nozzleTemp}°C`, nozzleTemp, nozzleTarget, SAFE_TEMPERATURE.nozzle)}`;
     if (nozzleTarget) {
       extruderHtml += ` / ${nozzleTarget}°C`;
     }
 
     let result = extruderHtml;
 
-    result += ` | ${t('bed')} ${heaterTemperatureHtml(`${bedTemp}°C`, bedTarget)}`;
+    result += ` | ${t('bed')} ${heaterTemperatureHtml(`${bedTemp}°C`, bedTemp, bedTarget, SAFE_TEMPERATURE.bed)}`;
     if (bedTarget) {
       result += ` / ${bedTarget}°C`;
     }
 
     if (chamberTemp !== null) {
-      result += ` | ${t('chamber')} ${chamberTemp}°C`;
+      result += ` | ${t('chamber')} ${heaterTemperatureHtml(`${chamberTemp}°C`, chamberTemp, 0, SAFE_TEMPERATURE.chamber)}`;
     }
 
     return result;
@@ -5250,14 +4874,14 @@ function getTemperatures(printer) {
   const bedTemp = parseFloat(bed.temperature) || 0;
   const bedTarget = bed.target > 0 ? bed.target : '';
 
-  let extruderHtml = `${t('nozzle')} ${heaterTemperatureHtml(`${extruderTemp.toFixed(1)}°C`, extruderTarget)}`;
+  let extruderHtml = `${t('nozzle')} ${heaterTemperatureHtml(`${extruderTemp.toFixed(1)}°C`, extruderTemp, extruderTarget, SAFE_TEMPERATURE.nozzle)}`;
   if (extruderTarget) {
     extruderHtml += ` / ${extruderTarget}°C`;
   }
 
   let result = extruderHtml;
 
-  result += ` | ${t('bed')} ${heaterTemperatureHtml(`${bedTemp.toFixed(1)}°C`, bedTarget)}`;
+  result += ` | ${t('bed')} ${heaterTemperatureHtml(`${bedTemp.toFixed(1)}°C`, bedTemp, bedTarget, SAFE_TEMPERATURE.bed)}`;
   if (bedTarget) {
     result += ` / ${bedTarget}°C`;
   }
@@ -5300,10 +4924,12 @@ function getChamberTemperature(printer) {
     }
 
     // Обычное отображение
+    const safeLimit = matchName(sensorKey) ? SAFE_TEMPERATURE.chamber : Infinity;
+    const tempHtml = heaterTemperatureHtml(`${tempValue}°C`, temp, target, safeLimit, sensorKey);
     if (target && target > 0) {
-      return `${label}: ${heaterTemperatureHtml(`${tempValue}°C`, target, sensorKey)} / ${Number(target).toFixed(1)}°C`;
+      return `${label}: ${tempHtml} / ${Number(target).toFixed(1)}°C`;
     }
-    return `${label}: ${tempValue}°C`;
+    return `${label}: ${tempHtml}`;
   }
 
   // Если пользователь выбрал custom сенсоры, используем их
@@ -5352,11 +4978,18 @@ function getChamberTemperature(printer) {
 
         // Если есть target (для heater_generic)
         const target = value.target;
+        const tempHtml = heaterTemperatureHtml(
+          `${Number(temp).toFixed(1)}°C`,
+          temp,
+          target,
+          SAFE_TEMPERATURE.chamber,
+          key,
+        );
         if (target && target > 0) {
-          return `${t('chamber')} ${heaterTemperatureHtml(`${Number(temp).toFixed(1)}°C`, target, key)} / ${Number(target).toFixed(1)}°C`;
+          return `${t('chamber')} ${tempHtml} / ${Number(target).toFixed(1)}°C`;
         }
 
-        return `${t('chamber')} ${Number(temp).toFixed(1)}°C`;
+        return `${t('chamber')} ${tempHtml}`;
       }
     }
   }
@@ -5449,7 +5082,7 @@ async function exportAnalytics() {
     const inefficiencyComments = {};
     Object.keys(localStorage).forEach((key) => {
       if (key.startsWith('ineff-comment-')) {
-        inefficiencyComments[key] = getInefficiencyReason(key);
+        inefficiencyComments[key] = localStorage.getItem(key);
       }
     });
 
@@ -5532,7 +5165,7 @@ async function exportAnalytics() {
     addConsoleMessage('📥 ' + t('analytics_exported'), 'success');
   } catch (error) {
     console.error('Error exporting analytics:', error);
-    addConsoleMessage('❌ Error exporting analytics: ' + error.message, 'error');
+    addConsoleMessage(`❌ ${t('export_analytics_error')} ${error.message}`, 'error');
   }
 }
 
@@ -5800,7 +5433,7 @@ function startPeriodicUpdates() {
           if (window.electronAPI && window.electronAPI.updatePrinterData) {
             const offlineStatusData = {
               state: 'offline',
-              stateText: 'Offline',
+              stateText: t('offline'),
               progress: 0,
               fileName: '',
               temps: { nozzle: 0, bed: 0 },
@@ -5853,9 +5486,6 @@ function debouncedUpdatePrintersCounter() {
 function openTelegramSettingsModal() {
   const modal = document.getElementById('telegramSettingsModal');
   if (modal) {
-    // Update help button text before showing modal
-    updateHelpButtons();
-
     modal.style.display = 'block';
     loadTelegramSettings();
   }
@@ -5889,53 +5519,10 @@ async function showTelegramHelpModal() {
   content.innerHTML = '';
 
   // Set title
-  const titleText = t('telegram_help_title') || 'Telegram Bot Setup Help';
+  const titleText = t('telegram_help_title');
   title.textContent = titleText;
 
-  // Get current language - try multiple sources
-  let currentLang = 'en'; // default
-
-  // Method 1: Try store
-  if (window.electronAPI && window.electronAPI.storeGet) {
-    currentLang = await window.electronAPI.storeGet('appLanguage', 'en');
-    console.log('Retrieved language from store:', currentLang);
-  }
-
-  // Method 2: Check HTML lang attribute
-  const htmlLang = document.documentElement.lang;
-  console.log('HTML lang attribute:', htmlLang);
-
-  // Method 3: Check if interface is in Russian by looking at translated text
-  const testElement = document.querySelector('[data-i18n="add_printer"]');
-  const isInterfaceRussian = testElement && testElement.textContent.includes('Добавить');
-  console.log('Interface appears to be Russian:', isInterfaceRussian);
-
-  // Use the most reliable method
-  if (isInterfaceRussian || htmlLang === 'ru') {
-    currentLang = 'ru';
-  }
-
-  const isRussian = currentLang === 'ru';
-
-  // Debug: check what language we're using
-  const allKeys = await window.electronAPI?.storeGet?.('allKeys', []);
-  console.log('Language debug:', {
-    currentLang,
-    isRussian,
-    appLanguage: await window.electronAPI?.storeGet?.('appLanguage', 'not found'),
-    allStoreKeys: allKeys,
-    interfaceLanguage: document.documentElement.lang || 'not set',
-  });
-
-  content.innerHTML = getTelegramHelpContent(isRussian);
-
-  console.log('Showing modal, isRussian:', isRussian, 'currentLang:', currentLang);
-
-  // Update button text based on language
-  const helpButton = document.querySelector('button[onclick="showTelegramHelpModal()"]');
-  if (helpButton) {
-    helpButton.textContent = isRussian ? '❓ Помощь' : '❓ Help';
-  }
+  content.innerHTML = getTelegramHelpContent();
 
   // Update Close button text
   const closeButton = modal.querySelector(
@@ -6049,9 +5636,6 @@ async function loadTelegramSettings() {
   if (emergencyShutdownInput)
     emergencyShutdownInput.checked = telegramConfig.notifications.emergencyShutdown !== false;
 
-
-  // Update help button text after loading settings
-  updateHelpButtons();
 }
 
 async function saveTelegramSettings() {
@@ -6112,10 +5696,10 @@ async function testTelegramConnection() {
   }
 
   const testMessage = {
-    printerName: 'Test Printer',
+    printerName: t('telegram_test_printer'),
     printerIP: '192.168.1.100',
-    event: 'Test notification',
-    message: 'This is a test message from 3D Printer Control Panel',
+    event: t('telegram_test_event'),
+    message: t('telegram_test_message'),
   };
 
   addConsoleMessage('🤖 ' + t('testing_telegram'), 'info');
@@ -6144,9 +5728,9 @@ async function sendTelegramNotification(notification) {
 
     const message =
       `${header}\n` +
-      `📋 *Event:* ${notification.event}\n` +
-      `💬 *Message:* ${notification.message}\n` +
-      `⏰ *Time:* ${new Date().toLocaleString()}`;
+      `📋 *${t('telegram_msg_event')}:* ${notification.event}\n` +
+      `💬 *${t('telegram_msg_message')}:* ${notification.message}\n` +
+      `⏰ *${t('telegram_msg_time')}:* ${new Date().toLocaleString()}`;
 
     const url = `https://api.telegram.org/bot${telegramConfig.botToken}/sendMessage`;
 
@@ -6169,12 +5753,12 @@ async function sendTelegramNotification(notification) {
       return true;
     } else {
       console.error('Telegram API error:', data);
-      addConsoleMessage(`❌ Telegram error: ${data.description}`, 'error');
+      addConsoleMessage(`❌ ${t('telegram_error')} ${data.description}`, 'error');
       return false;
     }
   } catch (error) {
     console.error('Failed to send Telegram message:', error);
-    addConsoleMessage('❌ Failed to send Telegram message', 'error');
+    addConsoleMessage(`❌ ${t('telegram_send_failed')}`, 'error');
     return false;
   }
 }
@@ -6247,8 +5831,8 @@ async function sendPrinterDataToBambuInterface(printerId) {
     status: printer.status || 'offline',
     connectionType: printer.connectionType || 'MQTT',
     progress: 0,
-    fileName: 'No file',
-    stateText: 'Offline',
+    fileName: t('no_file'),
+    stateText: t('offline'),
     temps: {
       nozzle: 0,
       nozzle_target: 0,
@@ -6285,9 +5869,9 @@ async function sendPrinterDataToBambuInterface(printerId) {
     console.log('Using adapter data for interface');
     // Используем данные напрямую из адаптера (свежие!)
     interfaceData.status = adapterData.status || 'offline';
-    interfaceData.stateText = adapterData.stateText || 'Unknown';
+    interfaceData.stateText = adapterData.stateText || t('web_ui_unknown');
     interfaceData.progress = Math.round(adapterData.progress || 0);
-    interfaceData.fileName = adapterData.fileName || 'No file';
+    interfaceData.fileName = adapterData.fileName || t('no_file');
     interfaceData.connectionType = adapterData.connectionType || 'MQTT';
 
     if (adapterData.temperatures) {
@@ -6330,11 +5914,11 @@ async function sendPrinterDataToBambuInterface(printerId) {
     // Состояние
     if (data.gcode_state) {
       const stateMap = {
-        IDLE: 'Ready',
-        RUNNING: 'Printing',
-        PAUSE: 'Paused',
-        FINISH: 'Complete',
-        FAILED: 'Error',
+        IDLE: t('ready'),
+        RUNNING: t('printing'),
+        PAUSE: t('paused'),
+        FINISH: t('complete'),
+        FAILED: t('error'),
       };
       interfaceData.stateText = stateMap[data.gcode_state] || data.gcode_state;
     }
@@ -6376,12 +5960,12 @@ function openTempSensorsEditor(printerId, event) {
 
   // Убедимся что у принтера есть availableObjects
   if (!printer.availableObjects) {
-    addConsoleMessage(`⚠️ ${printer.name} - Discovering sensors...`, 'warning');
+    addConsoleMessage(`⚠️ ${printer.name} - ${t('sensors_discovering')}`, 'warning');
     discoverPrinterObjects(printer).then(() => {
       if (printer.availableObjects) {
         showTempSensorsModal(printer, true);
       } else {
-        addConsoleMessage(`❌ ${printer.name} - Failed to discover sensors`, 'error');
+        addConsoleMessage(`❌ ${printer.name} - ${t('sensors_failed')}`, 'error');
       }
     });
   } else {
@@ -6565,12 +6149,12 @@ function saveTempSensorsSelection() {
 
   if (selectedSensors.length > 0) {
     const labels = selectedSensors.map((s) => s.label).join(', ');
-    addConsoleMessage(`✅ ${printer.name} - Custom temperature sensors: ${labels}`, 'info');
+    addConsoleMessage(`✅ ${printer.name} - ${t('sensors_custom')} ${labels}`, 'info');
   } else {
     // Очищаем customTempSensors чтобы использовалось автоопределение
     printer.customTempSensors = undefined;
     savePrintersToStorage();
-    addConsoleMessage(`✅ ${printer.name} - Using automatic temperature detection`, 'info');
+    addConsoleMessage(`✅ ${printer.name} - ${t('sensors_auto')}`, 'info');
   }
 
   closeTempSensorsModal();
@@ -6598,7 +6182,7 @@ function startNetworkScan() {
   // Обновляем кнопки пакетного добавления
   updateBatchAddButtons();
 
-  addConsoleMessage(t('scan_modal_opened') || '🔍 Network scanner opened', 'info');
+  addConsoleMessage(t('scan_modal_opened'), 'info');
 }
 
 function closeNetworkScanModal() {
@@ -6660,163 +6244,7 @@ function closeBambuWarningModal() {
  * Показывает меню помощи с полезными ссылками
  */
 function showPrinterManagementHelp() {
-  const isRussian = BROWSER_LANGUAGE === 'ru';
-
-  const helpHTML = isRussian
-    ? `
-        <div style="text-align: left;">
-            <h4 style="color: #00d4ff; margin-bottom: 15px;">🔧 Управление принтерами</h4>
-            
-            <div style="margin-bottom: 20px;">
-                <h5 style="color: #00d4ff; margin-bottom: 10px;">➕ Ручное добавление</h5>
-                <p style="color: #ccc; font-size: 14px; line-height: 1.6; margin-bottom: 10px;">
-                    Используйте, если вы знаете IP адрес принтера. Подходит для добавления одного или нескольких принтеров.
-                </p>
-                <ul style="color: #888; font-size: 13px; line-height: 1.6;">
-                    <li>Укажите имя принтера</li>
-                    <li>Введите IP адрес (например: 192.168.1.100)</li>
-                    <li>Выберите тип: Klipper или Bambu Lab</li>
-                    <li>Для Bambu Lab: введите access code и serial number</li>
-                </ul>
-            </div>
-            
-            <div style="margin-bottom: 20px;">
-                <h5 style="color: #00d4ff; margin-bottom: 10px;">🔍 Сканирование сети</h5>
-                <p style="color: #ccc; font-size: 14px; line-height: 1.6; margin-bottom: 10px;">
-                    Автоматически находит все Klipper принтеры в вашей сети. Процесс занимает 1-2 минуты.
-                </p>
-                <ul style="color: #888; font-size: 13px; line-height: 1.6;">
-                    <li>Сканирует диапазон IP адресов в вашей подсети</li>
-                    <li>Проверяет порт 7125 (стандартный для Moonraker/Klipper)</li>
-                    <li>Показывает найденные принтеры с возможностью выбора</li>
-                    <li>Можно добавить все сразу или выбрать нужные</li>
-                </ul>
-                <p style="color: #fd7e14; font-size: 13px; margin-top: 10px;">
-                    ⚠️ <strong>Примечание:</strong> Bambu Lab принтеры не обнаруживаются сканированием и должны добавляться вручную.
-                </p>
-            </div>
-            
-            <div style="margin-bottom: 20px;">
-                <h5 style="color: #00d4ff; margin-bottom: 10px;">📥 Импорт из файла</h5>
-                <p style="color: #ccc; font-size: 14px; line-height: 1.6; margin-bottom: 10px;">
-                    Восстановление списка принтеров из ранее созданной резервной копии (JSON файл).
-                </p>
-                <ul style="color: #888; font-size: 13px; line-height: 1.6;">
-                    <li>Загружает список принтеров из файла</li>
-                    <li>Объединяет с существующими принтерами (без дублирования)</li>
-                    <li>Полезно при переносе настроек на новый компьютер</li>
-                    <li>Сохраняет все настройки: IP, порты, типы, access codes</li>
-                </ul>
-            </div>
-            
-            <div style="margin-bottom: 20px;">
-                <h5 style="color: #00d4ff; margin-bottom: 10px;">📤 Экспорт в файл</h5>
-                <p style="color: #ccc; font-size: 14px; line-height: 1.6; margin-bottom: 10px;">
-                    Создание резервной копии списка всех принтеров для сохранения или переноса.
-                </p>
-                <ul style="color: #888; font-size: 13px; line-height: 1.6;">
-                    <li>Сохраняет все добавленные принтеры в JSON файл</li>
-                    <li>Включает все настройки и параметры</li>
-                    <li>Рекомендуется создавать перед переустановкой ОС</li>
-                    <li>Можно использовать для резервного копирования</li>
-                </ul>
-            </div>
-            
-            <div style="margin-bottom: 15px;">
-                <h5 style="color: #00d4ff; margin-bottom: 10px;">🔍 Проблемы с подключением?</h5>
-                <ul style="color: #ccc; font-size: 14px; line-height: 1.8;">
-                    <li>Убедитесь, что принтер и компьютер в одной сети</li>
-                    <li>Проверьте IP адрес принтера в его настройках (экран или веб-интерфейс)</li>
-                    <li>Для Klipper: проверьте доступность Moonraker (порт 7125)</li>
-                    <li>Для Bambu Lab: включите режим разработчика и получите access code</li>
-                    <li>Проверьте, что порты не заблокированы файрволом</li>
-                </ul>
-            </div>
-            
-            <div style="margin-top: 20px; padding-top: 15px; border-top: 1px solid #333;">
-                <button class="btn btn-primary" onclick="window.electronAPI.send('show-bambu-help'); closePrinterManagementHelp();" style="width: 100%; margin-bottom: 10px;">
-                    🎋 Подробная инструкция по Bambu Lab
-                </button>
-            </div>
-        </div>
-    `
-    : `
-        <div style="text-align: left;">
-            <h4 style="color: #00d4ff; margin-bottom: 15px;">🔧 Printer Management</h4>
-            
-            <div style="margin-bottom: 20px;">
-                <h5 style="color: #00d4ff; margin-bottom: 10px;">➕ Manual Add</h5>
-                <p style="color: #ccc; font-size: 14px; line-height: 1.6; margin-bottom: 10px;">
-                    Use when you know the printer's IP address. Perfect for adding one or multiple printers.
-                </p>
-                <ul style="color: #888; font-size: 13px; line-height: 1.6;">
-                    <li>Specify printer name</li>
-                    <li>Enter IP address (e.g., 192.168.1.100)</li>
-                    <li>Select type: Klipper or Bambu Lab</li>
-                    <li>For Bambu Lab: enter access code and serial number</li>
-                </ul>
-            </div>
-            
-            <div style="margin-bottom: 20px;">
-                <h5 style="color: #00d4ff; margin-bottom: 10px;">🔍 Network Scan</h5>
-                <p style="color: #ccc; font-size: 14px; line-height: 1.6; margin-bottom: 10px;">
-                    Automatically finds all Klipper printers on your network. Takes 1-2 minutes to complete.
-                </p>
-                <ul style="color: #888; font-size: 13px; line-height: 1.6;">
-                    <li>Scans IP range in your subnet</li>
-                    <li>Checks port 7125 (standard for Moonraker/Klipper)</li>
-                    <li>Shows found printers with selection option</li>
-                    <li>Can add all at once or select specific ones</li>
-                </ul>
-                <p style="color: #fd7e14; font-size: 13px; margin-top: 10px;">
-                    ⚠️ <strong>Note:</strong> Bambu Lab printers are not discoverable via scan and must be added manually.
-                </p>
-            </div>
-            
-            <div style="margin-bottom: 20px;">
-                <h5 style="color: #00d4ff; margin-bottom: 10px;">📥 Import from File</h5>
-                <p style="color: #ccc; font-size: 14px; line-height: 1.6; margin-bottom: 10px;">
-                    Restore printer list from a previously created backup (JSON file).
-                </p>
-                <ul style="color: #888; font-size: 13px; line-height: 1.6;">
-                    <li>Loads printer list from file</li>
-                    <li>Merges with existing printers (no duplicates)</li>
-                    <li>Useful when transferring settings to new computer</li>
-                    <li>Preserves all settings: IPs, ports, types, access codes</li>
-                </ul>
-            </div>
-            
-            <div style="margin-bottom: 20px;">
-                <h5 style="color: #00d4ff; margin-bottom: 10px;">📤 Export to File</h5>
-                <p style="color: #ccc; font-size: 14px; line-height: 1.6; margin-bottom: 10px;">
-                    Create a backup of all printers for saving or transferring.
-                </p>
-                <ul style="color: #888; font-size: 13px; line-height: 1.6;">
-                    <li>Saves all added printers to JSON file</li>
-                    <li>Includes all settings and parameters</li>
-                    <li>Recommended before OS reinstallation</li>
-                    <li>Can be used for regular backups</li>
-                </ul>
-            </div>
-            
-            <div style="margin-bottom: 15px;">
-                <h5 style="color: #00d4ff; margin-bottom: 10px;">🔍 Connection Issues?</h5>
-                <ul style="color: #ccc; font-size: 14px; line-height: 1.8;">
-                    <li>Make sure printer and PC are on same network</li>
-                    <li>Check printer IP address in its settings (screen or web interface)</li>
-                    <li>For Klipper: verify Moonraker accessibility (port 7125)</li>
-                    <li>For Bambu Lab: enable Developer Mode and get access code</li>
-                    <li>Check that ports are not blocked by firewall</li>
-                </ul>
-            </div>
-            
-            <div style="margin-top: 20px; padding-top: 15px; border-top: 1px solid #333;">
-                <button class="btn btn-primary" onclick="window.electronAPI.send('show-bambu-help'); closePrinterManagementHelp();" style="width: 100%; margin-bottom: 10px;">
-                    🎋 Detailed Bambu Lab Instructions
-                </button>
-            </div>
-        </div>
-    `;
+  const helpHTML = getPrinterManagementHelpContent();
 
   // Создаем простое модальное окно
   const existingHelp = document.getElementById('printerManagementHelpModal');
@@ -6831,7 +6259,7 @@ function showPrinterManagementHelp() {
   helpModal.innerHTML = `
         <div class="modal-content" style="max-width: 600px;">
             <div class="modal-header">
-                <h3>${isRussian ? '❓ Справка' : '❓ Help'}</h3>
+                <h3>❓ ${t('help')}</h3>
                 <span class="close" onclick="closePrinterManagementHelp()">&times;</span>
             </div>
             <div class="modal-body">
@@ -6839,7 +6267,7 @@ function showPrinterManagementHelp() {
             </div>
             <div class="modal-footer">
                 <button class="btn btn-secondary" onclick="closePrinterManagementHelp()">
-                    ${isRussian ? 'Закрыть' : 'Close'}
+                    ${t('close')}
                 </button>
             </div>
         </div>
@@ -6857,12 +6285,12 @@ function closePrinterManagementHelp() {
 
 async function executeScan() {
   if (scanInProgress) {
-    addConsoleMessage(t('scan_already_running') || '⚠️ Scan is already in progress', 'warning');
+    addConsoleMessage(t('scan_already_running'), 'warning');
     return;
   }
 
   if (!window.electronAPI || !window.electronAPI.scanNetwork) {
-    addConsoleMessage(t('scan_not_available') || '❌ Network scanner is not available', 'error');
+    addConsoleMessage(t('scan_not_available'), 'error');
     return;
   }
 
@@ -6884,9 +6312,9 @@ async function executeScan() {
 
   // Устанавливаем начальные значения
   document.getElementById('scanProgressBar').style.width = '0%';
-  document.getElementById('scanProgressDetails').textContent = '0 / 0 IPs checked';
+  document.getElementById('scanProgressDetails').textContent = `${t('scan_checked')} 0 / 0`;
 
-  addConsoleMessage(`🔍 ${t('scan_started') || 'Network scan started'}`, 'info');
+  addConsoleMessage(`🔍 ${t('scan_started')}`, 'info');
 
   // Подписываемся на события прогресса
   if (window.electronAPI.onScanProgress) {
@@ -6895,7 +6323,7 @@ async function executeScan() {
       const percentage = total > 0 ? Math.round((current / total) * 100) : 0;
       document.getElementById('scanProgressBar').style.width = `${percentage}%`;
       document.getElementById('scanProgressDetails').textContent =
-        `${current} / ${total} IPs checked`;
+        `${t('scan_checked')} ${current} / ${total}`;
     });
   }
 
@@ -6914,17 +6342,17 @@ async function executeScan() {
       displayScanResults(foundPrintersInScan);
 
       addConsoleMessage(
-        `✅ ${t('scan_complete') || 'Scan complete'}: ${foundPrintersInScan.length} ${t('printers_found') || 'printer(s) found'}`,
+        `✅ ${t('scan_complete')}: ${foundPrintersInScan.length} ${t('printers_found')}`,
         'success',
       );
     } else {
       // Показываем сообщение об отсутствии результатов
       document.getElementById('scanNoResults').style.display = 'block';
-      addConsoleMessage(t('scan_no_results') || '🔍 No printers found on the network', 'info');
+      addConsoleMessage(t('scan_no_results'), 'info');
     }
   } catch (error) {
     console.error('Scan error:', error);
-    addConsoleMessage(`❌ ${t('scan_error') || 'Scan error'}: ${error.message}`, 'error');
+    addConsoleMessage(`❌ ${t('scan_error')}: ${error.message}`, 'error');
 
     // Показываем опции снова
     document.getElementById('scanProgress').style.display = 'none';
@@ -6955,7 +6383,7 @@ function displayScanResults(scanResults) {
     // Проверяем, не добавлен ли уже этот принтер (проверяем в глобальном массиве printers)
     const alreadyAdded = printers.some((p) => p.ip === printer.ip);
     const isExisting = alreadyAdded
-      ? ` <span style="color: #888;">(${t('already_added') || 'already added'})</span>`
+      ? ` <span style="color: #888;">(${t('already_added')})</span>`
       : '';
 
     let detailsHTML = `<span class="scan-result-type ${typeClass}">${typeLabel}</span> IP: ${printer.ip}`;
@@ -6966,10 +6394,10 @@ function displayScanResults(scanResults) {
         detailsHTML += `, Web: ${printer.webPort}`;
       }
       if (printer.authRequired) {
-        detailsHTML += ` <span style="color: #888;">(${currentLang === 'ru' ? 'нужны логин и пароль' : 'login and password required'})</span>`;
+        detailsHTML += ` <span style="color: #888;">(${t('login_password_required')})</span>`;
       }
     } else {
-      detailsHTML += ` <span style="color: #888;">(${t('requires_credentials') || 'requires access code & serial'})</span>`;
+      detailsHTML += ` <span style="color: #888;">(${t('requires_credentials')})</span>`;
     }
 
     // Checkbox для пакетного добавления
@@ -6979,10 +6407,10 @@ function displayScanResults(scanResults) {
 
     const addButtonHTML = alreadyAdded
       ? `<button class="btn btn-secondary btn-small" disabled style="opacity: 0.5; cursor: not-allowed;">
-                   ✓ ${t('already_added') || 'Already Added'}
+                   ✓ ${t('already_added')}
                </button>`
       : `<button class="btn btn-primary btn-small" onclick="addPrinterFromScan(${JSON.stringify(printer).replace(/"/g, '&quot;')})">
-                   ➕ ${t('add') || 'Add'}
+                   ➕ ${t('add')}
                </button>`;
 
     item.innerHTML = `
@@ -7023,7 +6451,7 @@ function addPrinterFromScan(printerData) {
   }
 
   addConsoleMessage(
-    `📝 ${t('printer_info_filled') || 'Printer information filled from scan'}`,
+    `📝 ${t('printer_info_filled')}`,
     'info',
   );
 }
@@ -7222,7 +6650,7 @@ async function batchAddSelectedPrinters() {
       }, 500);
     } catch (error) {
       console.error('[BatchAdd] Error during save:', error);
-      addConsoleMessage(`❌ Error saving printers: ${error.message}`, 'error');
+      addConsoleMessage(`❌ ${t('save_printers_error')} ${error.message}`, 'error');
     } finally {
       // Восстанавливаем кнопку
       if (batchAddBtn) {
@@ -7544,7 +6972,7 @@ async function testKlipperAuth() {
   const saveCreds = document.getElementById('klipperAuthSaveCreds').checked;
 
   if (!username || !password) {
-    addConsoleMessage(t('fill_all_fields') || 'Please fill in all fields', 'error');
+    addConsoleMessage(t('fill_all_fields'), 'error');
     unlockKlipperAuthFields();
     document.getElementById('klipperAuthUsername')?.focus();
     return;
@@ -7605,7 +7033,7 @@ async function testKlipperConnectionOnly() {
   // Показываем индикатор загрузки
   const testBtn = document.querySelector('#klipperAuthModal .btn-secondary');
   const originalText = testBtn.textContent;
-  testBtn.textContent = '⏳ Testing...';
+  testBtn.textContent = t('testing_short');
   testBtn.disabled = true;
 
   try {
@@ -7629,7 +7057,7 @@ async function testKlipperConnectionOnly() {
       const data = await response.json();
       console.log(`[AUTH] Response data:`, data);
       console.log(`[AUTH] Connection successful without auth for ${currentAuthPrinter.name}`);
-      addConsoleMessage('✅ Подключение успешно! Принтер не требует авторизации.', 'success');
+      addConsoleMessage(t('klipper_test_ok'), 'success');
 
       // Отмечаем, что принтер подключается без авторизации
       currentAuthPrinter.hasConnectedWithoutAuth = true;
@@ -7652,12 +7080,12 @@ async function testKlipperConnectionOnly() {
       );
       if (response.status === 401 || response.status === 403) {
         addConsoleMessage(
-          `🔐 Принтер требует авторизацию (${response.status}). Введите учетные данные выше.`,
+          t('klipper_test_auth', { status: response.status }),
           'warning',
         );
       } else {
         addConsoleMessage(
-          `❌ Подключение не удалось: ${response.status} ${response.statusText}`,
+          `${t('klipper_test_failed')} ${response.status} ${response.statusText}`,
           'error',
         );
       }
@@ -7672,11 +7100,11 @@ async function testKlipperConnectionOnly() {
 
     if (error.name === 'TypeError' && error.message === 'Failed to fetch') {
       addConsoleMessage(
-        `❌ Сетевая ошибка: Не удается подключиться к принтеру.\n\nВозможные причины:\n• Принтер выключен\n• Неправильный IP/порт\n• Блокировка файрволом\n• Проблемы с сетью\n\nПроверьте: http://${currentAuthPrinter.ip}:${currentAuthPrinter.port}`,
+        `${t('klipper_test_network')}\n\nhttp://${currentAuthPrinter.ip}:${currentAuthPrinter.port}`,
         'error',
       );
     } else {
-      addConsoleMessage(`❌ Ошибка подключения: ${error.message}`, 'error');
+      addConsoleMessage(`${t('klipper_test_error')} ${error.message}`, 'error');
     }
   } finally {
     // Восстанавливаем кнопку
@@ -7691,7 +7119,7 @@ async function testKlipperConnectionFromEdit() {
   const printer = printers.find((p) => p.id === printerId);
 
   if (!printer) {
-    addConsoleMessage('Printer not found', 'error');
+    addConsoleMessage(t('printer_not_found'), 'error');
     return;
   }
 
@@ -7708,7 +7136,7 @@ async function testKlipperConnectionFromEdit() {
   const port = document.getElementById('editPrinterPort').value;
 
   if (!ip || !port) {
-    addConsoleMessage('Please fill in IP address and port', 'error');
+    addConsoleMessage(t('fill_ip_port'), 'error');
 
     // Разблокируем все поля после ошибки валидации
     unlockEditPrinterFields();
@@ -7955,7 +7383,7 @@ async function testKlipperAuthFromEdit() {
   const printer = printers.find((p) => p.id === printerId);
 
   if (!printer) {
-    addConsoleMessage('Printer not found', 'error');
+    addConsoleMessage(t('printer_not_found'), 'error');
     return;
   }
 
@@ -7979,7 +7407,7 @@ async function testKlipperAuthFromEdit() {
 
   if (!finalUsername || !finalPassword) {
     addConsoleMessage(
-      '🔐 Для тестирования с авторизацией нужны данные:\n\n• Заполните поля логина и пароля выше\n• Или используйте кнопку "🔍 Проверить подключение" для принтеров без авторизации\n\n💡 Совет: Сначала попробуйте "Проверить подключение" - возможно, авторизация не нужна!',
+      t('klipper_need_credentials'),
       'warning',
     );
     return;
@@ -8035,7 +7463,7 @@ async function testKlipperConnectionSimple() {
   const printer = printers.find((p) => p.id === printerId);
 
   if (!printer) {
-    addConsoleMessage('Printer not found', 'error');
+    addConsoleMessage(t('printer_not_found'), 'error');
     return;
   }
 
@@ -8056,7 +7484,7 @@ async function testKlipperConnectionSimple() {
   const password = document.getElementById('editKlipperPassword').value;
 
   if (!ip || !port) {
-    addConsoleMessage('Please fill in IP address and port', 'error');
+    addConsoleMessage(t('fill_ip_port'), 'error');
 
     // Разблокируем все поля после ошибки валидации
     unlockEditPrinterFields();
@@ -8534,6 +7962,14 @@ function openPowerOffConfirmModal(printerId) {
     printerNameElement.textContent = printer.name;
   }
 
+  const nozzle = getNozzleTemperature(printer);
+  const warning = document.getElementById('powerOffHotNozzle');
+  warning.hidden = nozzle <= SAFE_TEMPERATURE.nozzle;
+  warning.textContent = t('power_off_hot_nozzle', {
+    temp: Math.round(nozzle),
+    limit: SAFE_TEMPERATURE.nozzle,
+  });
+
   // Показываем модальное окно
   const modal = document.getElementById('powerOffConfirmModal');
   if (modal) {
@@ -8605,11 +8041,11 @@ async function confirmPowerOff() {
       }, 500);
     } else {
       alert(
-        `${t('power_control_error') || 'Power control error'}: ${result ? result.error : 'Unknown error'}`,
+        `${t('power_control_error')}: ${result ? result.error : 'Unknown error'}`,
       );
     }
   } catch (error) {
-    alert(`${t('error') || 'Error'}: ${error.message}`);
+    alert(`${t('error')}: ${error.message}`);
   }
 }
 
@@ -8680,7 +8116,7 @@ function showUpdateNotification(info) {
 
   // Логируем в консоль
   addConsoleMessage(
-    `🎉 ${t('update_available_console') || 'New version available'}: ${info.latestVersion}`,
+    `🎉 ${t('update_available_console')}: ${info.latestVersion}`,
     'success',
   );
 }
@@ -8776,7 +8212,7 @@ window.testTelemetrySend = testTelemetrySend;
  */
 async function manualCheckForUpdates() {
   // Показываем индикатор загрузки
-  addConsoleMessage('🔍 ' + (t('checking_updates') || 'Checking for updates...'), 'info');
+  addConsoleMessage('🔍 ' + (t('checking_updates')), 'info');
 
   try {
     const info = await window.electronAPI.checkForUpdates();
@@ -8786,12 +8222,13 @@ async function manualCheckForUpdates() {
       updateInfo = info;
       showUpdateNotification(info);
     } else {
+      updateInfo = null;
       // Нет обновлений - показываем модальное окно с подтверждением
       showNoUpdateModal(info);
     }
   } catch (error) {
     // Ошибка - показываем модальное окно с ошибкой
-    alert((t('update_check_error') || 'Error checking for updates') + ': ' + error.message);
+    alert((t('update_check_error')) + ': ' + error.message);
   }
 }
 
@@ -8849,7 +8286,7 @@ function showNoUpdateModal(info) {
 
   // Логируем в консоль
   addConsoleMessage(
-    `✅ ${t('no_updates') || 'You are running the latest version'}: ${info.currentVersion}`,
+    `✅ ${t('no_updates')}: ${info.currentVersion}`,
     'success',
   );
 }
@@ -8941,11 +8378,11 @@ async function testTuyaConnection() {
   }
 
   if (!accessId || !accessSecret) {
-    showTuyaStatus('❌ ' + (t('fill_all_fields') || 'Заполните все поля'), 'error');
+    showTuyaStatus('❌ ' + (t('fill_all_fields')), 'error');
     return;
   }
 
-  showTuyaStatus('🔄 ' + (t('testing_connection') || 'Проверка соединения...'), 'info');
+  showTuyaStatus('🔄 ' + (t('testing_connection')), 'info');
 
   try {
     const result = await window.electronAPI.setupTuya({
@@ -8955,12 +8392,12 @@ async function testTuyaConnection() {
     });
 
     if (result.success) {
-      showTuyaStatus('✅ ' + (t('connection_success') || 'Соединение установлено!'), 'success');
+      showTuyaStatus('✅ ' + (t('connection_success')), 'success');
     } else {
-      showTuyaStatus(`❌ ${t('error') || 'Ошибка'}: ${result.error}`, 'error');
+      showTuyaStatus(`❌ ${t('error')}: ${result.error}`, 'error');
     }
   } catch (error) {
-    showTuyaStatus(`❌ ${t('error') || 'Ошибка'}: ${error.message}`, 'error');
+    showTuyaStatus(`❌ ${t('error')}: ${error.message}`, 'error');
   }
 }
 
@@ -8982,11 +8419,11 @@ async function saveTuyaConfig() {
   }
 
   if (!accessId || !accessSecret) {
-    showTuyaStatus('❌ ' + (t('fill_all_fields') || 'Заполните все поля'), 'error');
+    showTuyaStatus('❌ ' + (t('fill_all_fields')), 'error');
     return;
   }
 
-  showTuyaStatus('💾 ' + (t('saving') || 'Сохранение...'), 'info');
+  showTuyaStatus('💾 ' + (t('saving')), 'info');
 
   try {
     const result = await window.electronAPI.setupTuya({
@@ -8996,7 +8433,7 @@ async function saveTuyaConfig() {
     });
 
     if (result.success) {
-      showTuyaStatus('✅ ' + (t('settings_saved') || 'Настройки сохранены!'), 'success');
+      showTuyaStatus('✅ ' + (t('settings_saved')), 'success');
 
       // Обновляем placeholder для следующего открытия
       secretInput.dataset.hasSaved = 'true';
@@ -9006,10 +8443,10 @@ async function saveTuyaConfig() {
         closeSmartPlugsModal();
       }, 2000);
     } else {
-      showTuyaStatus(`❌ ${t('error') || 'Ошибка'}: ${result.error}`, 'error');
+      showTuyaStatus(`❌ ${t('error')}: ${result.error}`, 'error');
     }
   } catch (error) {
-    showTuyaStatus(`❌ ${t('error') || 'Ошибка'}: ${error.message}`, 'error');
+    showTuyaStatus(`❌ ${t('error')}: ${error.message}`, 'error');
   }
 }
 
@@ -9018,9 +8455,9 @@ async function saveTuyaConfig() {
  */
 async function refreshTuyaDevicesInEdit() {
   const select = document.getElementById('editTuyaDevice');
-  const loadingText = t('loading') || 'Loading...';
-  const notFoundText = t('tuya_devices_not_found') || 'No devices found';
-  const errorText = t('error') || 'Error';
+  const loadingText = t('loading');
+  const notFoundText = t('tuya_devices_not_found');
+  const errorText = t('error');
 
   select.innerHTML = `<option value="">${loadingText}</option>`;
 
@@ -9028,13 +8465,13 @@ async function refreshTuyaDevicesInEdit() {
     const result = await window.electronAPI.tuyaGetDevices();
 
     if (result.success) {
-      select.innerHTML = `<option value="">${t('tuya_not_connected') || 'Not connected'}</option>`;
+      select.innerHTML = `<option value="">${t('tuya_not_connected')}</option>`;
 
       if (result.devices && result.devices.length > 0) {
         result.devices.forEach((device) => {
           const option = document.createElement('option');
           option.value = device.id;
-          option.textContent = `${device.name} (${device.product_name || 'Smart Plug'})`;
+          option.textContent = `${device.name} (${device.product_name || t('smart_plug_default')})`;
           select.appendChild(option);
         });
       } else {
@@ -9055,9 +8492,9 @@ async function refreshTuyaDevicesInEdit() {
  */
 async function refreshHAEntitiesInEdit() {
   const select = document.getElementById('editHAEntity');
-  const loadingText = t('loading') || 'Loading...';
-  const notFoundText = t('ha_devices_not_found') || 'No devices found';
-  const errorText = t('error') || 'Error';
+  const loadingText = t('loading');
+  const notFoundText = t('ha_devices_not_found');
+  const errorText = t('error');
 
   select.innerHTML = `<option value="">${loadingText}</option>`;
 
@@ -9065,7 +8502,7 @@ async function refreshHAEntitiesInEdit() {
     const result = await window.electronAPI.haGetSwitches();
 
     if (result.success) {
-      select.innerHTML = `<option value="">${t('ha_not_connected') || 'Not connected'}</option>`;
+      select.innerHTML = `<option value="">${t('ha_not_connected')}</option>`;
 
       if (result.devices && result.devices.length > 0) {
         result.devices.forEach((device) => {
@@ -9086,7 +8523,7 @@ async function refreshHAEntitiesInEdit() {
           // Повторить запрос после переподключения
           const retryResult = await window.electronAPI.haGetSwitches();
           if (retryResult.success && retryResult.devices && retryResult.devices.length > 0) {
-            select.innerHTML = `<option value="">${t('ha_not_connected') || 'Not connected'}</option>`;
+            select.innerHTML = `<option value="">${t('ha_not_connected')}</option>`;
             retryResult.devices.forEach((device) => {
               const option = document.createElement('option');
               option.value = device.id;
@@ -9177,11 +8614,11 @@ async function testHomeAssistantConnection() {
   const token = document.getElementById('haToken').value;
 
   if (!baseUrl || !token) {
-    showHAStatus('❌ ' + (t('fill_all_fields') || 'Fill all fields'), 'error');
+    showHAStatus('❌ ' + (t('fill_all_fields')), 'error');
     return;
   }
 
-  showHAStatus('🔄 ' + (t('testing_connection') || 'Testing connection...'), 'info');
+  showHAStatus('🔄 ' + (t('testing_connection')), 'info');
 
   try {
     const result = await window.electronAPI.setupHomeAssistant({
@@ -9190,12 +8627,12 @@ async function testHomeAssistantConnection() {
     });
 
     if (result.success) {
-      showHAStatus('✅ ' + (t('connection_success') || 'Connection established!'), 'success');
+      showHAStatus('✅ ' + (t('connection_success')), 'success');
     } else {
-      showHAStatus(`❌ ${t('error') || 'Error'}: ${result.error}`, 'error');
+      showHAStatus(`❌ ${t('error')}: ${result.error}`, 'error');
     }
   } catch (error) {
-    showHAStatus(`❌ ${t('error') || 'Error'}: ${error.message}`, 'error');
+    showHAStatus(`❌ ${t('error')}: ${error.message}`, 'error');
   }
 }
 
@@ -9216,11 +8653,11 @@ async function saveHomeAssistantConfig() {
   }
 
   if (!baseUrl || !token) {
-    showHAStatus('❌ ' + (t('fill_all_fields') || 'Заполните все поля'), 'error');
+    showHAStatus('❌ ' + (t('fill_all_fields')), 'error');
     return;
   }
 
-  showHAStatus('💾 ' + (t('saving') || 'Сохранение...'), 'info');
+  showHAStatus('💾 ' + (t('saving')), 'info');
 
   try {
     const result = await window.electronAPI.setupHomeAssistant({
@@ -9229,17 +8666,17 @@ async function saveHomeAssistantConfig() {
     });
 
     if (result.success) {
-      showHAStatus('✅ ' + (t('settings_saved') || 'Настройки сохранены!'), 'success');
+      showHAStatus('✅ ' + (t('settings_saved')), 'success');
 
       // Обновляем placeholder для следующего открытия
       tokenInput.dataset.hasSaved = 'true';
       tokenInput.style.webkitTextSecurity = 'disc';
       tokenInput.style.MozTextSecurity = 'disc';
     } else {
-      showHAStatus(`❌ ${t('error') || 'Ошибка'}: ${result.error}`, 'error');
+      showHAStatus(`❌ ${t('error')}: ${result.error}`, 'error');
     }
   } catch (error) {
-    showHAStatus(`❌ ${t('error') || 'Ошибка'}: ${error.message}`, 'error');
+    showHAStatus(`❌ ${t('error')}: ${error.message}`, 'error');
   }
 }
 
@@ -9252,7 +8689,7 @@ async function togglePrinterPower(printerId) {
 
   // Проверяем, есть ли подключенная розетка
   if (!printer.tuyaDeviceId && !printer.haEntityId) {
-    alert(t('plug_not_configured') || 'Smart plug not configured');
+    alert(t('plug_not_configured'));
     return;
   }
 
@@ -9269,11 +8706,11 @@ async function togglePrinterPower(printerId) {
     if (currentStatus && currentStatus.success === false) {
       // Если устройство не связано или произошла ошибка
       if (currentStatus.linked === false) {
-        alert(t('plug_not_configured') || 'Smart plug not configured');
+        alert(t('plug_not_configured'));
       } else if (currentStatus.error) {
-        alert(`${t('power_control_error') || 'Power control error'}: ${currentStatus.error}`);
+        alert(`${t('power_control_error')}: ${currentStatus.error}`);
       } else {
-        alert(t('power_control_error') || 'Power control error');
+        alert(t('power_control_error'));
       }
       return;
     }
@@ -9328,11 +8765,11 @@ async function togglePrinterPower(printerId) {
       }, 500);
     } else {
       alert(
-        `${t('power_control_error') || 'Power control error'}: ${result ? result.error : 'Unknown error'}`,
+        `${t('power_control_error')}: ${result ? result.error : 'Unknown error'}`,
       );
     }
   } catch (error) {
-    alert(`${t('error') || 'Error'}: ${error.message}`);
+    alert(`${t('error')}: ${error.message}`);
   }
 }
 
@@ -9386,16 +8823,16 @@ window.electronAPI.onPrinterPoweredOff((data) => {
     switch (data.reason) {
       case 'auto_shutdown_after_complete':
         reasonText =
-          t('power_off_reason_complete') || 'Автоматическое отключение после завершения печати';
-        eventText = '🔌 ' + (t('power_off_auto') || 'Автоотключение');
+          t('power_off_reason_complete');
+        eventText = '🔌 ' + (t('power_off_auto'));
         break;
       case 'auto_shutdown_after_error':
-        reasonText = t('power_off_reason_error') || 'Автоматическое отключение из-за ошибки печати';
-        eventText = '⚠️ ' + (t('power_off_error') || 'Отключение при ошибке');
+        reasonText = t('power_off_reason_error');
+        eventText = '⚠️ ' + (t('power_off_error'));
         break;
       default:
         reasonText = data.reason;
-        eventText = '🔌 ' + (t('power_off') || 'Отключение питания');
+        eventText = '🔌 ' + (t('power_off'));
     }
 
     sendTelegramNotification({
@@ -9422,24 +8859,25 @@ window.electronAPI.onPrinterEmergencyShutdown((data) => {
 
   // Показать критическое предупреждение
   alert(
-    `🔥 АВАРИЙНОЕ ОТКЛЮЧЕНИЕ!\n\nПринтер: ${data.printerName}\nПричина: ${data.reason === 'overheat' ? 'Перегрев' : data.reason}\nТемпература MCU: ${data.temperature}°C\n\nПитание было автоматически отключено для безопасности!`,
+    t('emergency_alert', {
+      name: data.printerName,
+      reason: data.reason === 'overheat' ? t('emergency_overheat') : data.reason,
+      temp: data.temperature,
+    }),
   );
 
   // Отправить КРИТИЧЕСКОЕ уведомление в Telegram (если включено)
   const printer = printers.find((p) => p.id === data.printerId);
   if (printer && telegramConfig.enabled && telegramConfig.notifications.emergencyShutdown) {
-    const criticalMessage =
-      `🔥🚨 *КРИТИЧЕСКОЕ СОБЫТИЕ!*\n\n` +
-      `⚡ *Аварийное отключение питания*\n` +
-      `🌡️ *Температура MCU:* ${data.temperature}°C (критично!)\n` +
-      `⚠️ *Причина:* ${data.reason === 'overheat' ? 'Перегрев платы управления' : data.reason}\n\n` +
-      `🛡️ Питание было автоматически отключено для предотвращения повреждений.\n` +
-      `🔧 Требуется проверка оборудования!`;
+    const criticalMessage = t('emergency_telegram', {
+      temp: data.temperature,
+      reason: data.reason === 'overheat' ? t('emergency_overheat') : data.reason,
+    });
 
     sendTelegramNotification({
       printerName: data.printerName || printer.name,
       printerIP: printer.ip,
-      event: '🔥 АВАРИЙНОЕ ОТКЛЮЧЕНИЕ',
+      event: t('emergency_title'),
       message: criticalMessage,
     });
   }

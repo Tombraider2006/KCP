@@ -926,7 +926,7 @@
           <div class="card">
             <div class="card-title">
               <span class="card-icon">⚡</span>
-              <span>Print Speed</span>
+              <span id="printSpeedTitle">Print Speed</span>
               <span class="current-speed" id="currentSpeed">Normal (2)</span>
             </div>
             <div class="speed-controls">
@@ -953,7 +953,7 @@
           <div class="card">
             <div class="card-title">
               <span class="card-icon">🌡️</span>
-              <span>Temperature Control</span>
+              <span id="temperatureControlTitle">Temperature Control</span>
             </div>
             <div class="temp-controls">
               <div class="temp-control-group">
@@ -991,7 +991,7 @@
           <div class="card">
             <div class="card-title">
               <span class="card-icon">🌀</span>
-              <span>Fan Control</span>
+              <span id="fanControlTitle">Fan Control</span>
             </div>
             <div class="fan-controls">
               <div class="fan-control-group">
@@ -1039,17 +1039,17 @@
           <div class="card">
             <div class="card-title">
               <span class="card-icon">📁</span>
-              <span>Загрузка файлов</span>
+              <span id="fileUploadTitle">File Upload</span>
             </div>
             <div class="file-upload-controls">
               <div class="file-input-group">
                 <input type="file" id="fileInput" accept=".gcode,.3mf" style="display: none" />
-                <button id="selectFileBtn" class="file-btn">Выбрать файл</button>
-                <span id="selectedFileName" class="file-name-display">Нет файла</span>
+                <button id="selectFileBtn" class="file-btn">Select File</button>
+                <span id="selectedFileName" class="file-name-display">No file</span>
               </div>
               <div class="file-actions">
-                <button id="uploadFileBtn" class="file-btn primary" disabled>Загрузить файл</button>
-                <button id="startPrintBtn" class="file-btn success" disabled>Начать печать</button>
+                <button id="uploadFileBtn" class="file-btn primary" disabled>Upload File</button>
+                <button id="startPrintBtn" class="file-btn success" disabled>Start Print</button>
               </div>
               <div class="file-info">
                 <small id="fileInfo" class="file-info-text"
@@ -1104,7 +1104,7 @@
                 <span class="info-value" id="printSpeed">--</span>
               </div>
               <div class="info-item" id="amsStatusItem" style="display: none">
-                <span class="info-label">🎨 AMS Status:</span>
+                <span class="info-label" id="amsStatusLabel">🎨 AMS Status:</span>
                 <span class="info-value" id="amsStatus">--</span>
               </div>
             </div>
@@ -1179,7 +1179,7 @@
         <div class="card">
           <div class="card-title">
             <span class="card-icon">ℹ️</span>
-            <span>Printer Information</span>
+            <span id="printerInfoTitle">Printer Information</span>
           </div>
           <div>
             <div class="info-item">
@@ -1218,8 +1218,7 @@
 
       <div class="last-update">
         <span id="realTimeDataInfo"
-          >💡 Этот интерфейс отображает данные в реальном времени с вашего принтера Bambu Lab через
-          MQTT</span
+          >💡 This interface displays real-time data from your Bambu Lab printer via MQTT</span
         >
       </div>
     </div>
@@ -1230,138 +1229,15 @@
       // Error handlers (minimal logging for production)
 
       let printerId = null;
+      let hasData = false;
+      let hasSelectedFile = false;
 
-      // Local translations for Bambu Lab interface
-      const BAMBU_TRANSLATIONS = {
-        ru: {
-          status: 'Статус',
-          printer_control: 'Управление принтером',
-          pause: 'Пауза',
-          resume: 'Продолжить',
-          stop: 'Стоп',
-          print_speed: 'Скорость печати',
-          current_speed: 'Текущая скорость',
-          speed_silent: 'Тихий',
-          speed_normal: 'Обычный',
-          speed_sport: 'Спорт',
-          speed_ludicrous: 'Безумный',
-          temperature_control: 'Управление температурой',
-          nozzle_temperature: 'Температура сопла',
-          bed_temperature: 'Температура стола',
-          set_temperature: 'Установить температуру',
-          fan_control: 'Управление вентиляторами',
-          chamber_fan: 'Камера',
-          aux_fan: 'Вспомогательный',
-          cooling_fan: 'Охлаждение',
-          file_upload: 'Загрузка файлов',
-          select_file: 'Выбрать файл',
-          upload_file: 'Загрузить файл',
-          start_print: 'Начать печать',
-          supported_formats: 'Поддерживаемые форматы',
-          supported_formats_details: 'Поддерживаемые форматы: .gcode (Макс: 100МБ)',
-          print_progress: 'Прогресс печати',
-          print_details: 'Детали печати',
-          temperatures: 'Температуры',
-          remaining_time: 'Время до завершения',
-          current_layer: 'Текущий слой',
-          print_speed_label: 'Скорость печати',
-          no_file: 'Нет файла',
-          no_file_selected: 'Нет файла',
-          target: 'Цель',
-          ambient: 'Окружающая',
-          ip_address: 'IP адрес',
-          serial_number: 'Серийный номер',
-          connection: 'Подключение',
-          camera: 'Камера',
-          last_update: 'Последнее обновление',
-          live_camera: 'Живая камера',
-          camera_image_not_available: 'Изображение камеры недоступно',
-          nozzle: 'Сопло',
-          bed: 'Стол',
-          chamber: 'Камера',
-          unknown: 'Неизвестно',
-          not_available: 'Недоступно',
-          available: 'Доступно',
-          offline: 'ОФЛАЙН',
-          connection_error: 'Ошибка подключения',
-          connection_error_desc: 'Не удается подключиться к принтеру. Проверьте:',
-          check_ip: 'IP адрес принтера правильный',
-          check_network: 'Компьютер и принтер в одной сети',
-          check_lan_mode: 'Принтер в режиме "Только LAN"',
-          real_time_data_info:
-            '💡 Этот интерфейс отображает данные в реальном времени с вашего принтера Bambu Lab через MQTT',
-        },
-        en: {
-          status: 'Status',
-          printer_control: 'Printer Control',
-          pause: 'Pause',
-          resume: 'Resume',
-          stop: 'Stop',
-          print_speed: 'Print Speed',
-          current_speed: 'Current Speed',
-          speed_silent: 'Silent',
-          speed_normal: 'Normal',
-          speed_sport: 'Sport',
-          speed_ludicrous: 'Ludicrous',
-          temperature_control: 'Temperature Control',
-          nozzle_temperature: 'Nozzle Temperature',
-          bed_temperature: 'Bed Temperature',
-          set_temperature: 'Set Temperature',
-          fan_control: 'Fan Control',
-          chamber_fan: 'Chamber',
-          aux_fan: 'Auxiliary',
-          cooling_fan: 'Cooling',
-          file_upload: 'File Upload',
-          select_file: 'Select File',
-          upload_file: 'Upload File',
-          start_print: 'Start Print',
-          supported_formats: 'Supported Formats',
-          supported_formats_details: 'Supported formats: .gcode (Max: 100MB)',
-          print_progress: 'Print Progress',
-          print_details: 'Print Details',
-          temperatures: 'Temperatures',
-          remaining_time: 'Remaining Time',
-          current_layer: 'Current Layer',
-          print_speed_label: 'Print Speed',
-          no_file: 'No file',
-          no_file_selected: 'No file selected',
-          target: 'Target',
-          ambient: 'Ambient',
-          ip_address: 'IP Address',
-          serial_number: 'Serial Number',
-          connection: 'Connection',
-          camera: 'Camera',
-          last_update: 'Last Update',
-          live_camera: 'Live Camera',
-          camera_image_not_available: 'Camera image not available',
-          nozzle: 'Nozzle',
-          bed: 'Bed',
-          chamber: 'Chamber',
-          unknown: 'Unknown',
-          not_available: 'Not available',
-          available: 'Available',
-          offline: 'OFFLINE',
-          connection_error: 'Connection Error',
-          connection_error_desc: 'Unable to connect to printer. Please check:',
-          check_ip: 'Printer IP address is correct',
-          check_network: 'Computer and printer are on the same network',
-          check_lan_mode: 'Printer is in LAN Only Mode',
-          real_time_data_info:
-            '💡 This interface displays real-time data from your Bambu Lab printer via MQTT',
-        },
-      };
+      // Строки выбранного языка присылает окно вкладок (файлы languages/*.txt)
+      let translations = {};
 
-      // Get translation using local system
-      function t(key) {
-        const lang = 'ru'; // Force Russian for Bambu Lab interface
-        if (BAMBU_TRANSLATIONS[lang] && BAMBU_TRANSLATIONS[lang][key]) {
-          return BAMBU_TRANSLATIONS[lang][key];
-        }
-        // Fallback to English
-        if (BAMBU_TRANSLATIONS.en && BAMBU_TRANSLATIONS.en[key]) {
-          return BAMBU_TRANSLATIONS.en[key];
-        }
-        return key;
+      function t(key, values = {}) {
+        const text = translations[`bambu_ui_${key}`] ?? translations[key] ?? key;
+        return text.replace(/\{(\w+)\}/g, (match, name) => values[name] ?? match);
       }
 
       // Initialize
@@ -1373,7 +1249,6 @@
         setupFanControls();
         setupScreenshotControl();
         setupFileUploadControls();
-        updateInterfaceTranslations();
 
         // Запрашиваем данные сразу при загрузке
         setTimeout(() => {
@@ -1406,7 +1281,7 @@
         // Update status to offline
         const statusElement = document.getElementById('status');
         if (statusElement) {
-          statusElement.textContent = t('offline') || 'OFFLINE';
+          statusElement.textContent = t('offline');
           statusElement.style.color = '#7ea8c8';
         }
 
@@ -1455,14 +1330,14 @@
           errorMessage.innerHTML = `
                     <div class="card-header">
                         <span class="card-icon">⚠️</span>
-                        <span class="card-title">${t('connection_error') || 'Connection Error'}</span>
+                        <span class="card-title">${t('connection_error')}</span>
                     </div>
                     <div class="card-content">
-                        <p>${t('connection_error_desc') || 'Unable to connect to printer. Please check:'}</p>
+                        <p>${t('connection_error_desc')}</p>
                         <ul style="margin: 10px 0; padding-left: 20px;">
-                            <li>${t('check_ip') || 'Printer IP address is correct'}</li>
-                            <li>${t('check_network') || 'Computer and printer are on the same network'}</li>
-                            <li>${t('check_lan_mode') || 'Printer is in LAN Only Mode'}</li>
+                            <li>${t('check_ip')}</li>
+                            <li>${t('check_network')}</li>
+                            <li>${t('check_lan_mode')}</li>
                         </ul>
                     </div>
                 `;
@@ -1470,167 +1345,84 @@
         }
       }
 
+      const INTERFACE_TEXTS = {
+        '#loadingContainer div:last-child': 'loading_data',
+        '#statusTitle': 'status',
+        '#printerControlTitle': 'printer_control',
+        '#pauseText': 'pause',
+        '#resumeText': 'resume',
+        '#stopText': 'stop',
+        '#printSpeedTitle': 'print_speed',
+        '[data-speed="1"] span:last-child': 'speed_silent',
+        '[data-speed="2"] span:last-child': 'speed_normal',
+        '[data-speed="3"] span:last-child': 'speed_sport',
+        '[data-speed="4"] span:last-child': 'speed_ludicrous',
+        '#temperatureControlTitle': 'temperature_control',
+        'label[for="nozzleTemp"]': 'nozzle_temperature',
+        'label[for="bedTemp"]': 'bed_temperature',
+        '#fanControlTitle': 'fan_control',
+        'label[for="chamberFan"]': 'chamber_fan',
+        'label[for="auxFan"]': 'aux_fan',
+        'label[for="coolingFan"]': 'cooling_fan',
+        '#fileUploadTitle': 'file_upload',
+        '#selectFileBtn': 'select_file',
+        '#uploadFileBtn': 'upload_file',
+        '#startPrintBtn': 'start_print',
+        '#fileInfo': 'supported_formats_details',
+        '.upload-progress-text': 'uploading',
+        '#printProgressTitle': 'print_progress',
+        '#printDetailsTitle': 'print_details',
+        '#remainingTimeLabel': 'remaining_time',
+        '#currentLayerLabel': 'current_layer',
+        '#printSpeedLabel': 'print_speed_label',
+        '#amsStatusLabel': 'ams_status',
+        '#temperaturesTitle': 'temperatures',
+        '#nozzleLabel': 'nozzle',
+        '#bedLabel': 'bed',
+        '#chamberLabel': 'chamber',
+        '#targetLabel': 'target',
+        '#targetLabel2': 'target',
+        '#ambientLabel': 'ambient',
+        '.hms-errors-title': 'hms_errors',
+        '.hms-errors-loading div:last-child': 'loading_hms',
+        '.camera-title': 'live_camera',
+        '.camera-loading div:last-child': 'loading_camera',
+        '#printerInfoTitle': 'printer_info',
+        '#ipAddressLabel': 'ip_address',
+        '#serialNumberLabel': 'serial_number',
+        '#connectionLabel': 'connection',
+        '#cameraLabel': 'camera',
+        '#lastUpdateLabel': 'last_update',
+        '#realTimeDataInfo': 'real_time_data_info',
+      };
+      const INTERFACE_TITLES = {
+        '#ledOnBtn': 'led_on',
+        '#ledOffBtn': 'led_off',
+        '#screenshotBtn': 'screenshot',
+        '.toggle-visibility-btn': 'show_hide',
+      };
+
       function updateInterfaceTranslations() {
-        // Update main card titles
-        const statusTitle = document.getElementById('statusTitle');
-        if (statusTitle) statusTitle.textContent = t('status');
-
-        const printerControlTitle = document.getElementById('printerControlTitle');
-        if (printerControlTitle) printerControlTitle.textContent = t('printer_control');
-
-        const pauseText = document.getElementById('pauseText');
-        if (pauseText) pauseText.textContent = t('pause');
-
-        const resumeText = document.getElementById('resumeText');
-        if (resumeText) resumeText.textContent = t('resume');
-
-        const stopText = document.getElementById('stopText');
-        if (stopText) stopText.textContent = t('stop');
-
-        const printProgressTitle = document.getElementById('printProgressTitle');
-        if (printProgressTitle) printProgressTitle.textContent = t('print_progress');
-
-        const printDetailsTitle = document.getElementById('printDetailsTitle');
-        if (printDetailsTitle) printDetailsTitle.textContent = t('print_details');
-
-        const temperaturesTitle = document.getElementById('temperaturesTitle');
-        if (temperaturesTitle) temperaturesTitle.textContent = t('temperatures');
-
-        // Update info labels
-        const remainingTimeLabel = document.getElementById('remainingTimeLabel');
-        if (remainingTimeLabel) remainingTimeLabel.textContent = t('remaining_time');
-
-        const currentLayerLabel = document.getElementById('currentLayerLabel');
-        if (currentLayerLabel) currentLayerLabel.textContent = t('current_layer');
-
-        const printSpeedLabel = document.getElementById('printSpeedLabel');
-        if (printSpeedLabel) printSpeedLabel.textContent = t('print_speed_label');
-
-        const targetLabel = document.getElementById('targetLabel');
-        if (targetLabel) targetLabel.textContent = t('target');
-
-        const targetLabel2 = document.getElementById('targetLabel2');
-        if (targetLabel2) targetLabel2.textContent = t('target');
-
-        const ambientLabel = document.getElementById('ambientLabel');
-        if (ambientLabel) ambientLabel.textContent = t('ambient');
-
-        const ipAddressLabel = document.getElementById('ipAddressLabel');
-        if (ipAddressLabel) ipAddressLabel.textContent = t('ip_address');
-
-        const serialNumberLabel = document.getElementById('serialNumberLabel');
-        if (serialNumberLabel) serialNumberLabel.textContent = t('serial_number');
-
-        const connectionLabel = document.getElementById('connectionLabel');
-        if (connectionLabel) connectionLabel.textContent = t('connection');
-
-        const cameraLabel = document.getElementById('cameraLabel');
-        if (cameraLabel) cameraLabel.textContent = t('camera');
-
-        const lastUpdateLabel = document.getElementById('lastUpdateLabel');
-        if (lastUpdateLabel) lastUpdateLabel.textContent = t('last_update');
-
-        // Update HMS errors section
-        const hmsTitle = document.querySelector('.hms-errors-title');
-        if (hmsTitle) hmsTitle.textContent = t('hms_errors');
-
-        const hmsLoading = document.querySelector('.hms-errors-loading div:last-child');
-        if (hmsLoading) hmsLoading.textContent = t('loading_hms');
-
-        // Update print speed section
-        const speedCard = document.querySelector('.speed-controls')?.closest('.card');
-        const speedTitle = speedCard?.querySelector('.card-title span:last-child');
-        if (speedTitle && speedTitle.textContent.includes('Print Speed')) {
-          speedTitle.textContent = t('print_speed');
+        document.title = t('title');
+        // Части разметки может уже не быть: её заменяют данные принтера
+        for (const [selector, key] of Object.entries(INTERFACE_TEXTS)) {
+          const element = document.querySelector(selector);
+          if (element) element.textContent = t(key);
         }
-
-        const currentSpeed = document.getElementById('currentSpeed');
-        if (currentSpeed) currentSpeed.textContent = t('current_speed');
-
-        // Update speed buttons
-        const speedButtons = document.querySelectorAll('.speed-btn span:last-child');
-        const speedTexts = [
-          t('speed_silent'),
-          t('speed_normal'),
-          t('speed_sport'),
-          t('speed_ludicrous'),
-        ];
-        speedButtons.forEach((btn, index) => {
-          if (speedTexts[index]) btn.textContent = speedTexts[index];
+        for (const [selector, key] of Object.entries(INTERFACE_TITLES)) {
+          document.querySelector(selector).title = t(key);
+        }
+        document.querySelectorAll('.temp-btn, .fan-btn').forEach((button) => {
+          button.textContent = t('set');
         });
-
-        // Update temperature control
-        const tempCard = document.querySelector('.temp-controls')?.closest('.card');
-        const tempTitle = tempCard?.querySelector('.card-title span:last-child');
-        if (tempTitle && tempTitle.textContent.includes('Temperature Control')) {
-          tempTitle.textContent = t('temperature_control');
+        if (!hasData) {
+          document.getElementById('statusBadge').textContent = t('status_unknown');
+          document.getElementById('currentSpeed').textContent = '--';
+          document.getElementById('fileName').textContent = t('no_file');
         }
-
-        const nozzleLabel = document.querySelector('label[for="nozzleTemp"]');
-        if (nozzleLabel) nozzleLabel.textContent = t('nozzle_temperature');
-
-        const bedLabel = document.querySelector('label[for="bedTemp"]');
-        if (bedLabel) bedLabel.textContent = t('bed_temperature');
-
-        const tempButtons = document.querySelectorAll('.temp-btn');
-        tempButtons.forEach((btn) => {
-          if (btn.textContent === 'Set') btn.textContent = t('set_temperature');
-        });
-
-        // Update fan control
-        const fanCard = document.querySelector('.fan-controls')?.closest('.card');
-        const fanTitle = fanCard?.querySelector('.card-title span:last-child');
-        if (fanTitle && fanTitle.textContent.includes('Fan Control')) {
-          fanTitle.textContent = t('fan_control');
+        if (!hasSelectedFile) {
+          document.getElementById('selectedFileName').textContent = t('no_file_selected');
         }
-
-        const fanLabels = document.querySelectorAll('.fan-control-group label');
-        const fanTexts = [t('chamber_fan'), t('aux_fan'), t('cooling_fan')];
-        fanLabels.forEach((label, index) => {
-          if (fanTexts[index]) label.textContent = fanTexts[index];
-        });
-
-        // Update camera section
-        const cameraTitle = document.querySelector('.camera-title');
-        if (cameraTitle) cameraTitle.textContent = t('live_camera');
-
-        const ledButtons = document.querySelectorAll('.led-btn');
-        ledButtons.forEach((btn) => {
-          if (btn.title === 'Turn LED On') btn.title = t('turn_led_on');
-          if (btn.title === 'Turn LED Off') btn.title = t('turn_led_off');
-          if (btn.title === 'Save Screenshot') btn.title = t('save_screenshot');
-        });
-
-        const cameraLoading = document.querySelector('.camera-loading div:last-child');
-        if (cameraLoading) cameraLoading.textContent = t('loading_camera');
-
-        // Update file upload section
-        const fileUploadCard = document.querySelector('.file-upload-controls')?.closest('.card');
-        const fileUploadTitle = fileUploadCard?.querySelector('.card-title span:last-child');
-        if (fileUploadTitle && fileUploadTitle.textContent.includes('File Upload')) {
-          fileUploadTitle.textContent = t('file_upload');
-        }
-
-        const selectFileBtn = document.getElementById('selectFileBtn');
-        if (selectFileBtn) selectFileBtn.textContent = t('select_file');
-
-        const uploadFileBtn = document.getElementById('uploadFileBtn');
-        if (uploadFileBtn) uploadFileBtn.textContent = t('upload_file');
-
-        const startPrintBtn = document.getElementById('startPrintBtn');
-        if (startPrintBtn) startPrintBtn.textContent = t('start_print');
-
-        const fileInfo = document.getElementById('fileInfo');
-        if (fileInfo) fileInfo.textContent = t('supported_formats_details');
-
-        const selectedFileName = document.getElementById('selectedFileName');
-        if (selectedFileName && selectedFileName.textContent === 'Нет файла') {
-          selectedFileName.textContent = t('no_file_selected');
-        }
-
-        // Update real-time data info
-        const realTimeDataInfo = document.getElementById('realTimeDataInfo');
-        if (realTimeDataInfo) realTimeDataInfo.textContent = t('real_time_data_info');
       }
 
       function setupPostMessage() {
@@ -1642,6 +1434,13 @@
           if (event.data.type === 'set-printer-id') {
             printerId = event.data.printerId;
             // Printer ID set
+            requestInitialData();
+          } else if (event.data.type === 'set-translations') {
+            translations = event.data.translations;
+            document.documentElement.lang = event.data.language;
+            updateInterfaceTranslations();
+            // Тексты с данными принтера обновит следующий ответ
+            document.getElementById('unsupportedModelMessage')?.remove();
             requestInitialData();
           } else if (event.data.type === 'bambu-data-update') {
             // Received data update
@@ -1736,7 +1535,7 @@
                 '*',
               );
             } else {
-              alert('Nozzle temperature must be between 0 and 300°C');
+              alert(t('nozzle_range'));
             }
           });
         }
@@ -1756,7 +1555,7 @@
                 '*',
               );
             } else {
-              alert('Bed temperature must be between 0 and 120°C');
+              alert(t('bed_range'));
             }
           });
         }
@@ -1821,7 +1620,7 @@
               console.log('[SCREENSHOT] Screenshot saved');
             } else {
               console.log('[SCREENSHOT] No camera image available');
-              alert('No camera image available to save');
+              alert(t('camera_image_not_available'));
             }
           });
         }
@@ -1863,6 +1662,7 @@
               }
 
               selectedFile = file;
+              hasSelectedFile = true;
               selectedFileName.textContent = file.name;
               uploadFileBtn.disabled = false;
               startPrintBtn.disabled = true;
@@ -1994,6 +1794,7 @@
           return;
         }
 
+        hasData = true;
         // Hide loading, show content
         document.getElementById('loadingContainer').style.display = 'none';
         document.getElementById('contentContainer').style.display = 'block';
@@ -2105,7 +1906,9 @@
             const hours = Math.floor(data.print.remaining_time / 60);
             const minutes = data.print.remaining_time % 60;
             document.getElementById('remainingTime').textContent =
-              hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+              hours > 0
+                ? `${hours} ${t('time_h')} ${minutes} ${t('time_m')}`
+                : `${minutes} ${t('time_m')}`;
           } else {
             document.getElementById('remainingTime').textContent = '--';
           }
@@ -2134,7 +1937,10 @@
           const amsCount = data.ams.ams.length;
           const currentTray = data.ams.tray_now || '--';
           document.getElementById('amsStatus').textContent =
-            `${amsCount} unit(s), Active: Tray ${currentTray}`;
+            t('ams_info', {
+            count: amsCount,
+            tray: currentTray,
+          });
         } else {
           document.getElementById('amsStatusItem').style.display = 'none';
         }
@@ -2175,7 +1981,7 @@
         const cameraStatus = document.getElementById('cameraStatus');
         if (cameraStatus) {
           if (data.hasCamera) {
-            cameraStatus.textContent = t('available') || 'Available';
+            cameraStatus.textContent = t('available');
             cameraStatus.style.color = '#5dff8f';
           } else {
             cameraStatus.textContent = t('not_available');
@@ -2216,15 +2022,15 @@
           errorElement.className = `hms-error-item ${error.info.severity}-severity`;
 
           // Get translated text using global translation system
-          const title = t(error.info.title);
-          const description = t(error.info.description);
-          const solution = t(error.info.solution);
+          const title = t(error.info.title, { code: error.code });
+          const description = t(error.info.description, { code: error.code });
+          const solution = t(error.info.solution, { code: error.code });
 
           errorElement.innerHTML = `
                     <div class="hms-error-title">${title}</div>
                     <div class="hms-error-description">${description}</div>
                     <div class="hms-error-solution">💡 ${solution}</div>
-                    <div class="hms-error-code">Code: ${error.code}</div>
+                    <div class="hms-error-code">${t('error_code')} ${error.code}</div>
                 `;
 
           hmsErrorsContent.appendChild(errorElement);
@@ -2353,16 +2159,8 @@
         const badge = document.getElementById('statusBadge');
         badge.className = 'status-badge status-' + (status || 'offline');
 
-        const statusMap = {
-          printing: 'PRINTING',
-          ready: 'READY',
-          paused: 'PAUSED',
-          error: 'ERROR',
-          complete: 'COMPLETE',
-          offline: 'OFFLINE',
-        };
-
-        badge.textContent = statusMap[status] || 'UNKNOWN';
+        const known = ['printing', 'ready', 'paused', 'error', 'complete', 'offline'];
+        badge.textContent = t(`status_${known.includes(status) ? status : 'unknown'}`);
       }
 
       // Control buttons functionality

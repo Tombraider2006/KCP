@@ -363,94 +363,40 @@
     <script>
       const { ipcRenderer } = require('electron');
 
-      // ФУНКЦИЯ ДЛЯ ОПРЕДЕЛЕНИЯ ЯЗЫКА
-      async function getBrowserLanguage() {
-        // Пытаемся получить сохраненный язык из store
-        try {
-          const savedLang = await ipcRenderer.invoke('store-get', 'appLanguage', null);
-          if (savedLang) {
-            return savedLang;
-          }
-        } catch (error) {
-          console.error('Error getting saved language:', error);
-        }
+      // Строки выбранного языка из файлов languages/*.txt; у этого окна ключи с tabs_
+      let localization = ipcRenderer.sendSync('get-localization');
 
-        // Fallback на системный язык
-        return navigator.language.toLowerCase().startsWith('ru') ? 'ru' : 'en';
-      }
-
-      // ПЕРЕВОДЫ ДЛЯ ОКНА ВКЛАДОК
-      const TAB_TRANSLATIONS = {
-        ru: {
-          back_to_main: 'Вернуться на главный экран',
-          printer_interfaces: 'Интерфейсы принтеров',
-          no_open_interfaces: 'Нет открытых интерфейсов',
-          click_printer_cards_to_open: 'Нажмите на карточки принтеров чтобы открыть интерфейсы',
-          loading_interface: 'Загрузка интерфейса',
-          interface_loaded: 'Интерфейс загружен',
-          interface_load_failed: 'Не удалось загрузить интерфейс',
-          check_printer_connection: 'Проверьте подключение к принтеру',
-          retry_loading: 'Повторить загрузку',
-          printer: 'Принтер',
-          error: 'Ошибка',
-          connection_error: 'Ошибка подключения',
-          please_check: 'Пожалуйста проверьте:',
-          printer_powered_on: 'Принтер включен',
-          network_working: 'Сетевое подключение работает',
-          web_accessible: 'Веб-интерфейс доступен в браузере',
-          action_edit: '✏️ Изменить',
-          action_test: '🔄 Проверить',
-          action_sensors: '🌡️ Датчики',
-          action_remove: '🗑️ Удалить',
-          power: 'Питание',
-          power_on: 'Включить питание',
-          power_off: 'Выключить питание',
-          confirm_remove: 'Удалить принтер',
-        },
-        en: {
-          back_to_main: 'Back to main screen',
-          printer_interfaces: 'Printer Interfaces',
-          no_open_interfaces: 'No open interfaces',
-          click_printer_cards_to_open: 'Click on printer cards to open interfaces',
-          loading_interface: 'Loading interface',
-          interface_loaded: 'Interface loaded',
-          interface_load_failed: 'Failed to load interface',
-          check_printer_connection: 'Check printer connection',
-          retry_loading: 'Retry loading',
-          printer: 'Printer',
-          error: 'Error',
-          connection_error: 'Connection error',
-          please_check: 'Please check:',
-          printer_powered_on: 'Printer is powered on',
-          network_working: 'Network connection is working',
-          web_accessible: 'Web interface is accessible in browser',
-          action_edit: '✏️ Edit',
-          action_test: '🔄 Test',
-          action_sensors: '🌡️ Sensors',
-          action_remove: '🗑️ Remove',
-          power: 'Power',
-          power_on: 'Turn on power',
-          power_off: 'Turn off power',
-          confirm_remove: 'Remove printer',
-        },
-      };
-
-      // Текущий язык (кешируем для синхронного доступа)
-      let currentLang = 'en';
-
-      // ФУНКЦИЯ ДЛЯ ПОЛУЧЕНИЯ ПЕРЕВОДА
       function t(key) {
-        return TAB_TRANSLATIONS[currentLang][key] || key;
+        return localization.strings[`tabs_${key}`] ?? key;
       }
 
-      // ОБНОВЛЕНИЕ ИНТЕРФЕЙСА ПРИ ЗАГРУЗКЕ
-      async function updateInterfaceLanguage() {
-        currentLang = await getBrowserLanguage();
+      function updateInterfaceLanguage() {
+        document.documentElement.lang = localization.language;
+        document.title = t('printer_interfaces');
         document.getElementById('windowTitle').textContent = t('printer_interfaces');
         document.getElementById('backButtonText').textContent = t('back_to_main');
         document.getElementById('noTabsTitle').textContent = t('no_open_interfaces');
         document.getElementById('noTabsHint').textContent = t('click_printer_cards_to_open');
         window.tabsManager?.renderActions();
+      }
+
+      ipcRenderer.on('language-changed', () => {
+        localization = ipcRenderer.sendSync('get-localization');
+        updateInterfaceLanguage();
+        window.tabsManager?.tabs.forEach((tab) => sendTranslations(tab));
+      });
+
+      /** Страница принтера Bambu Lab — наша, ей нужен тот же язык */
+      function sendTranslations({ isBambu, iframe }) {
+        if (!isBambu) return;
+        iframe.contentWindow.postMessage(
+          {
+            type: 'set-translations',
+            translations: localization.strings,
+            language: localization.language,
+          },
+          '*',
+        );
       }
 
       // ФУНКЦИЯ ДЛЯ ВОЗВРАТА НА ГЛАВНЫЙ ЭКРАН
@@ -704,14 +650,7 @@
                 );
 
                 // Отправляем переводы в Bambu Lab iframe
-                iframe.contentWindow.postMessage(
-                  {
-                    type: 'set-translations',
-                    translations: window.TRANSLATIONS || {},
-                    language: window.BROWSER_LANGUAGE || 'ru',
-                  },
-                  '*',
-                );
+                sendTranslations({ isBambu, iframe });
 
                 // Также отправляем через IPC для связи с main process
                 ipcRenderer.send('bambu-interface-ready', tabId);

@@ -36,7 +36,7 @@ function closeMassPrintModal() {
   if (!modal) return;
 
   if (massPrintInProgress) {
-    if (!confirm(t('mass_print_cancel_btn') + '? Отправка будет прервана.')) {
+    if (!confirm(t('mass_print_interrupt'))) {
       return;
     }
     massPrintInProgress = false;
@@ -184,7 +184,7 @@ async function loadMassPrintPrinters() {
                     </div>
                     <div style="color: #888; font-size: 12px;">
                         ${printer.ip}:${printer.port || (printer.type === 'klipper' ? '7125' : '8883')} • ${statusText}
-                        ${!isReady ? '<span style="color: #ff5722; margin-left: 8px;">⚠️ Не готов</span>' : ''}
+                        ${!isReady ? '<span style="color: #ff5722; margin-left: 8px;">⚠️</span>' : ''}
                     </div>
                 </div>
             </div>
@@ -306,7 +306,7 @@ function handleMassPrintFileSelect(event) {
   const fileExtension = file.name.toLowerCase().substring(file.name.lastIndexOf('.'));
 
   if (!allowedExtensions.includes(fileExtension)) {
-    addConsoleMessage('Неподдерживаемый формат файла. Разрешен только: .gcode', 'error');
+    addConsoleMessage(t('mass_print_format_error'), 'error');
     event.target.value = '';
     return;
   }
@@ -364,7 +364,7 @@ async function startMassPrint() {
     progressList.appendChild(progressItem);
 
     try {
-      updateProgressItem(progressItem, 'uploading', 'Загрузка файла...');
+      updateProgressItem(progressItem, 'uploading', t('mass_print_uploading'));
 
       // Отправляем файл в зависимости от типа принтера
       if (printer.type === 'klipper') {
@@ -372,14 +372,14 @@ async function startMassPrint() {
       } else if (printer.type === 'bambu') {
         await uploadFileToBambu(printer, massPrintSelectedFile);
       } else {
-        throw new Error('Неподдерживаемый тип принтера: ' + printer.type);
+        throw new Error(`${t('mass_print_bad_type')} ${printer.type}`);
       }
 
-      updateProgressItem(progressItem, 'success', 'Файл отправлен успешно');
+      updateProgressItem(progressItem, 'success', t('mass_print_sent'));
       successCount++;
     } catch (error) {
       console.error(`[Mass Print] Error sending to ${printer.name}:`, error);
-      updateProgressItem(progressItem, 'error', 'Ошибка: ' + error.message);
+      updateProgressItem(progressItem, 'error', `${t('error')}: ${error.message}`);
       errorCount++;
     }
   }
@@ -390,7 +390,11 @@ async function startMassPrint() {
       addConsoleMessage(t('mass_print_success'), 'success');
     } else {
       addConsoleMessage(
-        `${t('mass_print_success')} ${successCount} из ${selectedPrinters.length}. Ошибок: ${errorCount}`,
+        t('mass_print_partial', {
+          ok: successCount,
+          total: selectedPrinters.length,
+          errors: errorCount,
+        }),
         'warning',
       );
     }
@@ -421,7 +425,7 @@ function createProgressItem(printer) {
         </div>
         <div style="flex: 1;">
             <strong style="color: white;">${printer.name}</strong>
-            <div class="progress-status-text" style="color: #888; font-size: 12px;">Ожидание...</div>
+            <div class="progress-status-text" style="color: #888; font-size: 12px;">${t('mass_print_waiting')}</div>
         </div>
     `;
 
@@ -458,7 +462,7 @@ async function uploadFileToKlipper(printer, file) {
   // Вход до отправки файла: иначе большой файл пришлось бы передавать дважды
   const access = await klipperFetch(printer, '/printer/info', { timeout: 15000 });
   if (access.status === 401 || access.status === 403) {
-    throw new Error(`HTTP ${access.status}: принтер требует логин и пароль`);
+    throw new Error(t('mass_print_auth', { status: access.status }));
   }
 
   const formData = new FormData();
@@ -476,7 +480,7 @@ async function uploadFileToKlipper(printer, file) {
   const result = await response.json();
 
   if (result.error) {
-    throw new Error(result.error.message || 'Ошибка загрузки файла');
+    throw new Error(result.error.message || t('mass_print_upload_error'));
   }
 
   // Запускаем печать
@@ -491,13 +495,13 @@ async function uploadFileToKlipper(printer, file) {
   });
 
   if (!printResponse.ok) {
-    throw new Error(`Ошибка запуска печати: HTTP ${printResponse.status}`);
+    throw new Error(`${t('mass_print_start_error')}: HTTP ${printResponse.status}`);
   }
 
   const printResult = await printResponse.json();
 
   if (printResult.error) {
-    throw new Error(printResult.error.message || 'Ошибка запуска печати');
+    throw new Error(printResult.error.message || t('mass_print_start_error'));
   }
 }
 
@@ -510,12 +514,12 @@ async function uploadFileToBambu(printer, file) {
   // Получаем адаптер принтера
   const adapter = await window.electronAPI.getPrinterAdapter(printer.id);
   if (!adapter) {
-    throw new Error('Адаптер принтера не найден');
+    throw new Error(t('mass_print_no_adapter'));
   }
 
   // Проверяем, что принтер подключен
   if (!adapter.isConnected) {
-    throw new Error('Принтер не подключен');
+    throw new Error(t('mass_print_not_connected'));
   }
 
   console.log('[Mass Print] Bambu Lab adapter found, attempting file upload...');
@@ -575,23 +579,7 @@ async function uploadFileToBambu(printer, file) {
   }
 
   // Если все попытки загрузки не удались, показываем информативное сообщение
-  const errorMessage = `
-Для Bambu Lab принтеров автоматическая загрузка файлов поддерживается только для P1S и H2D.
-
-Доступные варианты:
-1. Загрузите файл через Bambu Studio
-2. Используйте Bambu Handy приложение
-3. Загрузите файл на SD карту принтера
-
-Файл: ${file.name}
-Принтер: ${printer.name}
-Модель: ${adapter.isBambuJsSupported ? 'Поддерживается bambu-js' : 'Не поддерживается bambu-js'}
-
-После загрузки файла через официальные средства, 
-вы сможете запустить печать через нашу программу.
-    `.trim();
-
-  throw new Error(errorMessage);
+  throw new Error(t('mass_print_bambu_manual', { file: file.name, name: printer.name }));
 }
 
 /**
@@ -606,12 +594,12 @@ async function startBambuPrint(printer, filename) {
     // Получаем адаптер принтера
     const adapter = await window.electronAPI.getPrinterAdapter(printer.id);
     if (!adapter) {
-      throw new Error('Адаптер принтера не найден');
+      throw new Error(t('mass_print_no_adapter'));
     }
 
     // Проверяем, что принтер подключен
     if (!adapter.isConnected) {
-      throw new Error('Принтер не подключен');
+      throw new Error(t('mass_print_not_connected'));
     }
 
     // Запускаем печать файла
@@ -637,12 +625,12 @@ async function getBambuFileList(printer) {
     // Получаем адаптер принтера
     const adapter = await window.electronAPI.getPrinterAdapter(printer.id);
     if (!adapter) {
-      throw new Error('Адаптер принтера не найден');
+      throw new Error(t('mass_print_no_adapter'));
     }
 
     // Проверяем, что принтер подключен
     if (!adapter.isConnected) {
-      throw new Error('Принтер не подключен');
+      throw new Error(t('mass_print_not_connected'));
     }
 
     // Запрашиваем список файлов

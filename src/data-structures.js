@@ -5,6 +5,8 @@
 /**
  * Стандартная структура данных принтера для web-сервера
  */
+import { t } from './localization.js';
+
 class PrinterData {
   constructor(printer, statusData = {}) {
     // Базовая информация о принтере
@@ -18,7 +20,7 @@ class PrinterData {
 
     // Статус и данные
     this.status = statusData.state || 'unknown';
-    this.stateText = statusData.stateText || 'Неизвестно';
+    this.stateText = statusData.stateText || t('web_ui_unknown');
     this.progress = statusData.progress || 0;
     this.fileName = statusData.fileName || '';
 

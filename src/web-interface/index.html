@@ -22,9 +22,9 @@
               <span class="compact-stat">⏸️ <strong id="pausedPrinters">-</strong></span>
               <span class="compact-stat connection-status-inline" id="connectionStatus">
                 <span class="status-indicator"></span>
-                <strong>Подключено</strong>
+                <strong data-i18n="connecting"></strong>
               </span>
-              <span class="theme-toggle" onclick="toggleTheme()" title="Переключить тему">
+              <span class="theme-toggle" onclick="toggleTheme()">
                 <span id="themeIcon">🌙</span>
               </span>
             </div>
@@ -36,13 +36,13 @@
       <main class="main-content">
         <!-- Список принтеров -->
         <div class="printers-section">
-          <h2>Принтеры</h2>
+          <h2 data-i18n="printers"></h2>
 
           <div class="printers-grid" id="printersGrid">
             <!-- Принтеры будут загружены динамически -->
             <div class="loading">
               <div class="spinner"></div>
-              <p>Загрузка данных...</p>
+              <p data-i18n="loading"></p>
             </div>
           </div>
         </div>
@@ -50,14 +50,12 @@
 
       <!-- Подвал -->
       <footer class="footer">
-        <p>3D Printer Control Panel v1.5.34 | Web Interface</p>
+        <p>3D Printer Control Panel | Web Interface</p>
         <p>
           <a href="https://github.com/Tombraider2006/KCP" target="_blank">GitHub</a> |
-          <a href="/api" target="_blank">API Docs</a>
+          <a href="/api" target="_blank" data-i18n="api_docs"></a>
         </p>
-        <p style="font-size: 0.85em; color: #888; margin-top: 5px">
-          Non-Commercial License | For commercial use, contact the developer
-        </p>
+        <p style="font-size: 0.85em; color: #888; margin-top: 5px" data-i18n="license"></p>
       </footer>
     </div>
 
@@ -65,7 +63,7 @@
     <div class="modal" id="printerModal">
       <div class="modal-content">
         <div class="modal-header">
-          <h2 id="modalTitle">Детали принтера</h2>
+          <h2 id="modalTitle" data-i18n="details"></h2>
           <button class="modal-close" id="modalClose">&times;</button>
         </div>
         <div class="modal-body" id="modalBody">
@@ -74,6 +72,7 @@
       </div>
     </div>
 
+    <script src="/localization.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

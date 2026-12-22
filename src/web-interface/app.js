@@ -3,6 +3,12 @@
  * Подключается к Socket.IO и REST API
  */
 
+/** Текст на языке программы (строки отдаёт сервер в /localization.js); {имя} заменяется значением. */
+function t(key, values = {}) {
+  const text = LOCALIZATION.texts[`web_ui_${key}`] ?? key;
+  return text.replace(/\{(\w+)\}/g, (match, name) => values[name] ?? match);
+}
+
 // Глобальные переменные
 let socket = null;
 let printers = [];
@@ -49,14 +55,14 @@ function connectWebSocket() {
   socket.on('connect', () => {
     console.log('✅ Подключено к серверу');
     connectionStatus.innerHTML =
-      '<span class="status-indicator"></span><strong>Подключено</strong>';
+      `<span class="status-indicator"></span><strong>${t('connected')}</strong>`;
     loadPrinters();
   });
 
   socket.on('disconnect', () => {
     console.log('❌ Отключено от сервера');
     connectionStatus.innerHTML =
-      '<span class="status-indicator"></span><strong>Подключение...</strong>';
+      `<span class="status-indicator"></span><strong>${t('connecting')}</strong>`;
   });
 
   socket.on('initial-data', (data) => {
@@ -135,11 +141,11 @@ async function loadPrinters() {
       updateStats();
     } else {
       console.error('Ошибка загрузки принтеров:', data.error);
-      showError('Не удалось загрузить список принтеров');
+      showError(t('list_error'));
     }
   } catch (error) {
     console.error('Ошибка при загрузке принтеров:', error);
-    showError('Ошибка подключения к серверу');
+    showError(t('server_error'));
   }
 }
 
@@ -167,8 +173,8 @@ function renderPrinters() {
     grid.innerHTML = `
             <div class="empty-state">
                 <div class="empty-state-icon">🧊</div>
-                <h3>Принтеры не найдены</h3>
-                <p>Добавьте принтеры в настольном приложении</p>
+                <h3>${t('not_found')}</h3>
+                <p>${t('add_hint')}</p>
             </div>
         `;
     return;
@@ -208,32 +214,32 @@ function createPrinterCard(printer) {
             </div>
             <div class="printer-info">
                 <div class="info-item">
-                    <span>Адрес:</span>
+                    <span>${t('address')}</span>
                     <span class="ip-address-large">${addressInfo}</span>
                 </div>
                 <div class="info-item">
-                    <span>Состояние:</span>
+                    <span>${t('state')}</span>
                     <span class="state-text">${getStateText(printer)}</span>
                 </div>
                 <div class="info-item">
-                    <span>Файл:</span>
+                    <span>${t('file')}</span>
                     <span class="file-text">${getFileName(printer)}</span>
                 </div>
                 <div class="info-item">
-                    <span>Прогресс:</span>
+                    <span>${t('progress')}</span>
                     <span class="progress-text-large ${getProgressClass(printer)}">
                         ${getProgress(printer)}
                     </span>
                 </div>
                 <div class="info-item">
-                    <span>Температуры:</span>
+                    <span>${t('temperatures')}</span>
                     <span class="temp-text">${getTemperatures(printer)}</span>
                 </div>
                 ${
                   printer.lastUpdate
                     ? `
                 <div class="info-item">
-                    <span>Обновлено:</span>
+                    <span>${t('updated')}</span>
                     <span class="updated-text">${formatTime(printer.lastUpdate)}</span>
                 </div>
                 `
@@ -242,7 +248,7 @@ function createPrinterCard(printer) {
             </div>
             <div class="printer-actions" onclick="event.stopPropagation(); return false;">
                 <button class="btn btn-warning btn-small" onclick="testPrinter('${printer.id}'); return false;">
-                    🔗 Проверить
+                    ${t('test')}
                 </button>
             </div>
         </div>
@@ -251,19 +257,16 @@ function createPrinterCard(printer) {
 
 // Вспомогательные функции (как в основном приложении)
 
+function getStateName(state) {
+  const name = state.toLowerCase();
+  if (name === 'standby' || name === 'idle') return t('ready');
+  const known = ['printing', 'ready', 'complete', 'paused', 'cancelled', 'error', 'offline'];
+  if (known.includes(name)) return t(name);
+  return name === 'unknown' ? t('unknown') : escapeHtml(state);
+}
+
 function getStatusTextFromPrinter(printer) {
-  const statusMap = {
-    printing: 'Печатает',
-    ready: 'Готов',
-    complete: 'Завершено',
-    paused: 'На паузе',
-    offline: 'Offline',
-    error: 'Ошибка',
-    standby: 'Готов',
-    idle: 'Готов',
-    unknown: 'Неизвестно',
-  };
-  return statusMap[printer.status] || printer.status || 'Готов';
+  return getStateName(printer.status || 'ready');
 }
 
 function getStateText(printer) {
@@ -274,19 +277,7 @@ function getStateText(printer) {
 
   if (state === '—') return '—';
 
-  const stateMap = {
-    standby: 'Готов',
-    printing: 'Печатает',
-    paused: 'На паузе',
-    complete: 'Завершено',
-    cancelled: 'Отменено',
-    error: 'Ошибка',
-    ready: 'Готов',
-    idle: 'Готов',
-  };
-
-  const stateLower = state.toLowerCase();
-  return stateMap[stateLower] || state;
+  return getStateName(state);
 }
 
 function getFileName(printer) {
@@ -360,11 +351,11 @@ function formatTime(timestamp) {
   const diffMs = now - updateTime;
   const diffSec = Math.floor(diffMs / 1000);
 
-  if (diffSec < 60) return `${diffSec}с назад`;
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}м назад`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}ч назад`;
+  if (diffSec < 60) return t('seconds_ago', { n: diffSec });
+  if (diffSec < 3600) return t('minutes_ago', { n: Math.floor(diffSec / 60) });
+  if (diffSec < 86400) return t('hours_ago', { n: Math.floor(diffSec / 3600) });
 
-  return updateTime.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  return updateTime.toLocaleTimeString(LOCALIZATION.language, { hour: '2-digit', minute: '2-digit' });
 }
 
 // Обновление карточки принтера
@@ -433,7 +424,7 @@ async function showPrinterDetails(printerId) {
   if (!printer) return;
 
   modalTitle.textContent = printer.name;
-  modalBody.innerHTML = '<div class="loading"><div class="spinner"></div><p>Загрузка...</p></div>';
+  modalBody.innerHTML = `<div class="loading"><div class="spinner"></div><p>${t('loading')}</p></div>`;
   modal.classList.add('active');
 
   try {
@@ -447,21 +438,21 @@ async function showPrinterDetails(printerId) {
       modalBody.innerHTML = `
                 <div style="display: flex; flex-direction: column; gap: 1rem;">
                     <div style="padding: 1rem; background: var(--bg-color); border-radius: 8px;">
-                        <strong>Тип:</strong> ${printerData.type || 'klipper'}<br>
+                        <strong>${t('type')}</strong> ${printerData.type || 'klipper'}<br>
                         <strong>IP:</strong> ${printerData.ip}<br>
-                        <strong>Статус:</strong> ${getStatusText(status)}
+                        <strong>${t('status')}</strong> ${getStateName(status.state || 'unknown')}
                     </div>
                     
                     ${
                       status.temps
                         ? `
                     <div style="padding: 1rem; background: var(--bg-color); border-radius: 8px;">
-                        <h3 style="margin-bottom: 0.5rem;">🌡️ Температуры</h3>
-                        <strong>Сопло:</strong> ${status.temps.nozzle || 0}°C / ${status.temps.nozzle_target || 0}°C<br>
-                        <strong>Стол:</strong> ${status.temps.bed || 0}°C / ${status.temps.bed_target || 0}°C<br>
+                        <h3 style="margin-bottom: 0.5rem;">🌡️ ${t('temperatures')}</h3>
+                        <strong>${t('nozzle')}</strong> ${status.temps.nozzle || 0}°C / ${status.temps.nozzle_target || 0}°C<br>
+                        <strong>${t('bed')}</strong> ${status.temps.bed || 0}°C / ${status.temps.bed_target || 0}°C<br>
                         ${
                           status.temps.chamber !== null && status.temps.chamber !== undefined
-                            ? `<strong>Камера:</strong> ${status.temps.chamber}°C<br>`
+                            ? `<strong>${t('chamber')}</strong> ${status.temps.chamber}°C<br>`
                             : ''
                         }
                     </div>
@@ -473,9 +464,9 @@ async function showPrinterDetails(printerId) {
                       status.progress
                         ? `
                     <div style="padding: 1rem; background: var(--bg-color); border-radius: 8px;">
-                        <h3 style="margin-bottom: 0.5rem;">📊 Печать</h3>
-                        <strong>Прогресс:</strong> ${status.progress}%<br>
-                        ${status.fileName ? `<strong>Файл:</strong> ${escapeHtml(status.fileName)}<br>` : ''}
+                        <h3 style="margin-bottom: 0.5rem;">${t('print')}</h3>
+                        <strong>${t('progress')}</strong> ${status.progress}%<br>
+                        ${status.fileName ? `<strong>${t('file')}</strong> ${escapeHtml(status.fileName)}<br>` : ''}
                     </div>
                     `
                         : ''
@@ -483,18 +474,18 @@ async function showPrinterDetails(printerId) {
                     
                     <div style="padding: 1rem; background: var(--bg-color); border-radius: 8px;">
                         <p style="color: var(--text-secondary); font-size: 0.9rem;">
-                            💡 <strong>Подсказка:</strong> Для полного управления используйте настольное приложение
+                            ${t('hint')}
                         </p>
                     </div>
                 </div>
             `;
     } else {
       modalBody.innerHTML =
-        '<p style="color: var(--error-color);">Ошибка загрузки данных принтера</p>';
+        `<p style="color: var(--error-color);">${t('data_error')}</p>`;
     }
   } catch (error) {
     console.error('Ошибка загрузки деталей принтера:', error);
-    modalBody.innerHTML = '<p style="color: var(--error-color);">Ошибка подключения к серверу</p>';
+    modalBody.innerHTML = `<p style="color: var(--error-color);">${t('server_error')}</p>`;
   }
 }
 
@@ -510,7 +501,7 @@ function showError(message) {
   grid.innerHTML = `
         <div class="empty-state">
             <div class="empty-state-icon">⚠️</div>
-            <h3>Ошибка</h3>
+            <h3>${t('error')}</h3>
             <p>${message}</p>
         </div>
     `;
@@ -543,7 +534,7 @@ async function testPrinter(printerId) {
 
   if (btn) {
     const originalText = btn.textContent;
-    btn.textContent = '⏳ Проверка...';
+    btn.textContent = t('testing');
     btn.disabled = true;
 
     try {
@@ -552,7 +543,7 @@ async function testPrinter(printerId) {
 
       if (data.success) {
         console.log('✅ Принтер доступен:', printer.name, '-', data.status?.state || 'unknown');
-        btn.textContent = '✅ Доступен';
+        btn.textContent = t('available');
         btn.style.background = 'rgba(76, 175, 80, 0.3)';
         btn.style.borderColor = 'rgba(76, 175, 80, 0.6)';
 
@@ -563,7 +554,7 @@ async function testPrinter(printerId) {
         }, 2000);
       } else {
         console.error('❌ Ошибка проверки:', printer.name, '-', data.error);
-        btn.textContent = '❌ Ошибка';
+        btn.textContent = t('test_error');
         btn.style.background = 'rgba(244, 67, 54, 0.3)';
         btn.style.borderColor = 'rgba(244, 67, 54, 0.6)';
 
@@ -575,7 +566,7 @@ async function testPrinter(printerId) {
       }
     } catch (error) {
       console.error('❌ Ошибка подключения:', error);
-      btn.textContent = '❌ Нет связи';
+      btn.textContent = t('no_connection');
       btn.style.background = 'rgba(244, 67, 54, 0.3)';
 
       setTimeout(() => {
@@ -618,6 +609,12 @@ function checkCriticalStatus(printerId, newStatus) {
 // Инициализация при загрузке страницы
 document.addEventListener('DOMContentLoaded', () => {
   console.log('🚀 Инициализация Web-интерфейса');
+
+  document.documentElement.lang = LOCALIZATION.language;
+  document.querySelectorAll('[data-i18n]').forEach((element) => {
+    element.textContent = t(element.dataset.i18n);
+  });
+  document.querySelector('.theme-toggle').title = t('toggle_theme');
 
   // Загружаем сохранённую тему
   loadSavedTheme();
