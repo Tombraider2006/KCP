@@ -49,10 +49,11 @@ const store = new CachedStore();
 const reporter = new DiagnosticsReporter();
 
 let mainWindow;
-let tabsWindow = null;
 let tray = null;
 let isQuitting = false; // настоящий выход, а не закрытие окна в значок
+// У каждого принтера своё окно: id принтера -> данные принтера и id -> окно
 const printerTabs = new Map();
+const printerWindows = new Map();
 
 const bambuConnections = new Map();
 const tuyaConnections = new Map();
@@ -81,10 +82,10 @@ let isWebServerEnabled = false;
 //  2.2 Application Menu (364-1493)
 //      - createApplicationMenu() (364-512)
 //  2.3 Update Checker (1499-1625)
-//  2.4 Tabs Window (1626-1738)
-//      - createTabsWindow() (1626-1670)
-//      - addPrinterTab() (1671-1712)
-//      - focusPrinterTab() (1713-1737)
+//  2.4 Printer Windows
+//      - createPrinterWindow()
+//      - openPrinterWindow()
+//      - focusPrinterWindow()
 //
 // DOMAIN 3: BAMBU LAB INTEGRATION (Lines 1740-2845)
 //  3.1 MQTT Connection Management (1740-2051)
@@ -158,7 +159,7 @@ let isWebServerEnabled = false;
 // DOMAIN 9: IPC GENERAL HANDLERS (Lines 1862-2028)
 //  9.1 Window & Navigation (1862-1931)
 //      - open-external, open-printer-window, focus-printer-window
-//      - close-printer-tab, focus-main-window
+//      - focus-main-window
 //  9.2 Application Info (1931-2028)
 //      - get-app-version, store-get, store-set
 //      - migrate-data, force-cleanup, diagnose-data
@@ -315,9 +316,7 @@ function createMainWindow() {
   });
 
   mainWindow.on('closed', () => {
-    if (tabsWindow && !tabsWindow.isDestroyed()) {
-      tabsWindow.close();
-    }
+    for (const window of [...printerWindows.values()]) window.close();
     mainWindow = null;
   });
 }
@@ -342,6 +341,13 @@ function showMainWindow() {
   mainWindow.focus();
 }
 
+/** Щелчок по значку у часов: свёрнутое окно разворачивается, открытое сворачивается обратно. */
+function toggleMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isVisible() && !mainWindow.isMinimized()) mainWindow.hide();
+  else showMainWindow();
+}
+
 function createTray() {
   if (tray) return;
   try {
@@ -351,7 +357,7 @@ function createTray() {
     return;
   }
   tray.setToolTip('3D Printer Control Panel');
-  tray.on('click', showMainWindow);
+  tray.on('click', toggleMainWindow);
   updateTrayMenu();
 }
 
@@ -415,7 +421,7 @@ function setLanguage(code) {
   selectLanguage(code);
   createApplicationMenu();
   updateTrayMenu();
-  for (const window of [mainWindow, tabsWindow]) {
+  for (const window of [mainWindow, ...printerWindows.values()]) {
     if (window && !window.isDestroyed()) window.webContents.send('language-changed', code);
   }
 }
@@ -609,22 +615,33 @@ function createApplicationMenu() {
   Menu.setApplicationMenu(menu);
 }
 
-function createTabsWindow() {
-  if (tabsWindow && !tabsWindow.isDestroyed()) {
-    // Показываем окно если оно скрыто или свернуто
-    if (!tabsWindow.isVisible()) {
-      tabsWindow.show();
-    }
-    if (tabsWindow.isMinimized()) {
-      tabsWindow.restore();
-    }
-    tabsWindow.focus();
-    return tabsWindow;
-  }
+/** Отправить сообщение в окно принтера, если оно открыто. */
+function sendToPrinterWindow(printerId, channel, ...args) {
+  const window = printerWindows.get(String(printerId));
+  if (window && !window.isDestroyed()) window.webContents.send(channel, ...args);
+}
 
-  tabsWindow = new BrowserWindow({
-    width: 1400,
-    height: 900,
+/** Новое окно — со сдвигом от предыдущего, чтобы не закрывало его целиком. */
+function getPrinterWindowPosition(width, height) {
+  const previous = [...printerWindows.values()].pop();
+  if (!previous) return {};
+  const step = 32;
+  const bounds = previous.getNormalBounds();
+  const { workArea } = screen.getDisplayMatching(bounds);
+  const x = bounds.x + step;
+  const y = bounds.y + step;
+  const fits =
+    x + width <= workArea.x + workArea.width && y + height <= workArea.y + workArea.height;
+  return fits ? { x, y } : { x: workArea.x, y: workArea.y };
+}
+
+function createPrinterWindow(printer) {
+  const width = 1400;
+  const height = 900;
+  const window = new BrowserWindow({
+    width,
+    height,
+    ...getPrinterWindowPosition(width, height),
     minWidth: 800,
     minHeight: 600,
     webPreferences: {
@@ -633,57 +650,54 @@ function createTabsWindow() {
       webSecurity: false,
       allowRunningInsecureContent: true,
     },
-    title: `3D Printer Interfaces - v${APP_VERSION}`,
+    title: printer.name,
     icon: getIconPath(),
     show: true, // Показываем окно сразу
     autoHideMenuBar: true,
   });
 
-  tabsWindow.loadFile('src/printer-tabs-window.html');
+  printerTabs.set(printer.id, printer);
+  printerWindows.set(printer.id, window);
 
-  // DevTools отключены для продакшена
-  // tabsWindow.webContents.openDevTools();
+  window.loadFile('src/printer-tabs-window.html');
+  setupPrinterInterfaceFrames(window.webContents, printer.id);
 
-  setupPrinterInterfaceFrames(tabsWindow.webContents);
-
-  tabsWindow.on('closed', () => {
-    tabsWindow = null;
-    [...printerTabs.keys()].forEach(stopCameraUpdates);
-    printerTabs.clear();
+  window.on('closed', () => {
+    stopCameraUpdates(printer.id);
+    printerTabs.delete(printer.id);
+    printerWindows.delete(printer.id);
   });
 
-  // Tabs window created and shown
-
-  return tabsWindow;
+  return window;
 }
 
-/** Вкладка, которой принадлежит адрес страницы принтера. */
-function findPrinterTabByUrl(url) {
+/** Принтер этого окна, если адрес — страница его веб-интерфейса. */
+function matchPrinterUrl(printerId, url) {
+  const printer = printerTabs.get(printerId);
+  if (!printer || printer.type === 'bambu') return undefined;
   let address;
   try {
     address = new URL(url);
   } catch {
     return undefined;
   }
-  if (address.protocol !== 'http:') return undefined;
-  return [...printerTabs.values()].find(
-    (tab) =>
-      tab.type !== 'bambu' &&
-      tab.ip === address.hostname &&
-      Number(tab.webPort) === Number(address.port || 80),
-  );
+  const isPrinterPage =
+    address.protocol === 'http:' &&
+    address.hostname === printer.ip &&
+    Number(address.port || 80) === Number(printer.webPort);
+  return isPrinterPage ? printer : undefined;
 }
 
 /**
- * Веб-интерфейс Klipper (Fluidd, Mainsail) открыт во вкладке как встроенная страница.
+ * Веб-интерфейс Klipper (Fluidd, Mainsail) открыт в окне принтера как встроенная страница.
  * Передать логин в адресе (http://логин:пароль@ip) нельзя: Chromium такие встроенные
  * страницы блокирует. Поэтому страница открывается без пароля, а форму входа заполняем сами.
  */
-function setupPrinterInterfaceFrames(contents) {
+function setupPrinterInterfaceFrames(contents, printerId) {
   contents.on('did-frame-finish-load', (event, isMainFrame, processId, routingId) => {
     if (isMainFrame) return;
     const frame = webFrameMain.fromId(processId, routingId);
-    const tab = frame && findPrinterTabByUrl(frame.url);
+    const tab = frame && matchPrinterUrl(printerId, frame.url);
     if (!tab?.authUsername || !tab.authPassword) return;
     const credentials = JSON.stringify([tab.authUsername, tab.authPassword]);
     frame
@@ -694,7 +708,7 @@ function setupPrinterInterfaceFrames(contents) {
   contents.on('did-fail-load', async (event, errorCode, description, url, isMainFrame) => {
     const ERR_ABORTED = -3;
     if (isMainFrame || errorCode === ERR_ABORTED) return;
-    const tab = findPrinterTabByUrl(url);
+    const tab = matchPrinterUrl(printerId, url);
     if (!tab) return;
 
     // Порт веб-интерфейса мог быть указан неверно: ищем Fluidd/Mainsail на других портах
@@ -738,72 +752,29 @@ function sendPrinterTabAction(printerId, action, value) {
   }
 }
 
-function addPrinterTab(printerData) {
-  // Проверяем было ли окно создано заново (ПЕРЕД добавлением в Map)
-  const wasWindowNull = !tabsWindow || tabsWindow.isDestroyed();
-
-  const window = createTabsWindow();
-  const isNewWindow = wasWindowNull; // Новое окно если раньше его не было
-
-  // Adding printer tab
-
-  // Сохраняем данные принтера
-  printerTabs.set(printerData.id, printerData);
-
-  // Отправляем данные в окно вкладок
-  const sendData = () => {
-    if (window && !window.isDestroyed()) {
-      // Sending add-printer-tab event
-      window.webContents.send('add-printer-tab', printerData);
-
-      // Для Bambu Lab принтеров сразу отправляем данные
-      if (printerData.type === 'bambu') {
-        // Scheduling Bambu data send
-        setTimeout(async () => {
-          await sendBambuDataToInterface(printerData.id);
-        }, 500); // Увеличил задержку до 500мс
+function openPrinterWindow(printer) {
+  const window = createPrinterWindow(printer);
+  window.webContents.once('dom-ready', () => {
+    setTimeout(() => {
+      // Пока окно открывалось, принтер могли изменить
+      sendToPrinterWindow(printer.id, 'add-printer-tab', printerTabs.get(printer.id));
+      if (printer.type === 'bambu') {
+        setTimeout(() => sendBambuDataToInterface(printer.id), 500);
       }
-    }
-  };
-
-  // Если это новое окно (первый принтер) - ждем dom-ready
-  if (isNewWindow) {
-    // Waiting for dom-ready event
-    window.webContents.once('dom-ready', () => {
-      // DOM ready event fired
-      setTimeout(sendData, 300); // Увеличил задержку до 300мс
-    });
-  } else {
-    // Окно уже существует - отправляем сразу
-    // Window already exists, sending data immediately
-    setTimeout(sendData, 50); // Увеличил задержку до 50мс
-  }
+    }, 300);
+  });
 }
 
-function focusPrinterTab(printerId) {
-  if (tabsWindow && !tabsWindow.isDestroyed() && printerTabs.has(printerId)) {
-    // Показываем окно если оно скрыто или свернуто
-    if (!tabsWindow.isVisible()) {
-      tabsWindow.show();
-    }
-    if (tabsWindow.isMinimized()) {
-      tabsWindow.restore();
-    }
-
-    tabsWindow.webContents.send('focus-printer-tab', printerId);
-    tabsWindow.focus();
-
-    // Для Bambu Lab принтеров отправляем данные при фокусе
-    const printerData = printerTabs.get(printerId);
-    if (printerData && printerData.type === 'bambu') {
-      setTimeout(async () => {
-        await sendBambuDataToInterface(printerId);
-      }, 100);
-    }
-
-    return true;
+function focusPrinterWindow(printerId) {
+  const window = printerWindows.get(printerId);
+  if (!window || window.isDestroyed()) return false;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+  if (printerTabs.get(printerId).type === 'bambu') {
+    setTimeout(() => sendBambuDataToInterface(printerId), 100);
   }
-  return false;
+  return true;
 }
 
 // ===== BAMBU LAB MQTT CONNECTION MANAGEMENT =====
@@ -961,22 +932,17 @@ ipcMain.handle('open-printer-window', (event, printerData) => {
     const sanitizedPrinterData = toPrinterTabData(printerData);
 
     console.log(
-      'Opening printer tab for:',
+      'Opening printer window for:',
       sanitizedPrinterData.name,
       'Type:',
       sanitizedPrinterData.type,
     );
 
-    // Проверяем, существует ли уже вкладка
-    if (printerTabs.has(sanitizedPrinterData.id)) {
-      focusPrinterTab(sanitizedPrinterData.id);
-    } else {
-      addPrinterTab(sanitizedPrinterData);
-    }
+    if (!focusPrinterWindow(sanitizedPrinterData.id)) openPrinterWindow(sanitizedPrinterData);
 
     return { success: true };
   } catch (error) {
-    console.error('Error opening printer tab:', error);
+    console.error('Error opening printer window:', error);
     return { success: false, error: error.message };
   }
 });
@@ -988,45 +954,32 @@ ipcMain.on('printer-tab-action', (event, printerId, action) => {
 });
 
 ipcMain.on('printer-power-state', (event, printerId, isOn) => {
-  if (tabsWindow && !tabsWindow.isDestroyed()) {
-    tabsWindow.webContents.send('printer-power-state', printerId, isOn);
-  }
+  sendToPrinterWindow(printerId, 'printer-power-state', printerId, isOn);
 });
 
-// Принтеры изменились: обновляем открытые вкладки, вкладки удалённых закрываем
+// Принтеры изменились: обновляем открытые окна, окна удалённых принтеров закрываем
 ipcMain.on('sync-printer-tabs', (event, printers) => {
-  if (!tabsWindow || tabsWindow.isDestroyed()) return;
-  for (const [id, tab] of printerTabs) {
+  for (const [id, tab] of [...printerTabs]) {
     const printer = printers.find((p) => String(p.id) === id);
     if (!printer) {
-      tabsWindow.webContents.send('remove-printer-tab', id);
+      printerWindows.get(id)?.close();
       continue;
     }
     const updated = toPrinterTabData(printer);
     if (JSON.stringify(updated) === JSON.stringify(tab)) continue;
     printerTabs.set(id, updated);
-    tabsWindow.webContents.send('update-printer-tab', updated);
+    sendToPrinterWindow(id, 'update-printer-tab', updated);
   }
 });
 
 ipcMain.handle('focus-printer-window', (event, printerId) => {
-  return focusPrinterTab(String(printerId));
+  return focusPrinterWindow(String(printerId));
 });
 
-// ОБРАБОТЧИК ДЛЯ ЗАКРЫТИЯ ВКЛАДКИ ПРИНТЕРА
-ipcMain.on('close-printer-tab', (event, printerId) => {
-  console.log('Closing printer tab:', printerId);
-  if (printerTabs.has(printerId)) {
-    printerTabs.delete(printerId);
-    console.log('Printer tab removed from map:', printerId);
-  }
-});
-
-// ВОЗВРАТ НА ГЛАВНЫЙ ЭКРАН: окно принтера закрывается
+// ВОЗВРАТ НА ГЛАВНЫЙ ЭКРАН: окно этого принтера закрывается, остальные остаются
 ipcMain.on('focus-main-window', (event) => {
-  console.log('Focusing main window...');
   showMainWindow();
-  if (tabsWindow && !tabsWindow.isDestroyed()) tabsWindow.close();
+  BrowserWindow.fromWebContents(event.sender)?.close();
 });
 
 ipcMain.handle('get-app-version', () => {
@@ -1897,8 +1850,8 @@ ipcMain.on('request-bambu-data', async (event, printerId) => {
 });
 
 async function sendBambuDataToInterface(printerId) {
-  if (!tabsWindow || tabsWindow.isDestroyed()) {
-    console.log('Tabs window not available for printer:', printerId);
+  if (!printerWindows.has(String(printerId))) {
+    console.log('Printer window not open for printer:', printerId);
     return;
   }
 
@@ -1924,46 +1877,38 @@ async function sendBambuDataToInterface(printerId) {
       // Camera data and additional data added to printer data
 
       // Отправляем данные в окно вкладок
-      if (tabsWindow && !tabsWindow.isDestroyed()) {
-        tabsWindow.webContents.send('bambu-data-update', printerId, printerData);
-        // Data sent to tabs window
-      }
+      sendToPrinterWindow(printerId, 'bambu-data-update', printerId, printerData);
+      // Data sent to tabs window
     } else {
       // No MQTT adapter found
       // Отправляем сообщение об отсутствии данных
-      if (tabsWindow && !tabsWindow.isDestroyed()) {
-        tabsWindow.webContents.send('bambu-data-update', printerId, {
-          status: 'offline',
-          name: 'Unknown Printer',
-          ip: t('bambu_ui_unknown'),
-          progress: 0,
-          fileName: t('bambu_ui_no_file'),
-          temps: { nozzle: 0, bed: 0, chamber: 0, nozzle_target: 0, bed_target: 0 },
-        });
-      }
-    }
-  } catch (error) {
-    console.error('Error getting printer data for interface:', error);
-    // Отправляем сообщение об ошибке
-    if (tabsWindow && !tabsWindow.isDestroyed()) {
-      tabsWindow.webContents.send('bambu-data-update', printerId, {
-        status: 'error',
-        name: 'Error',
+      sendToPrinterWindow(printerId, 'bambu-data-update', printerId, {
+        status: 'offline',
+        name: 'Unknown Printer',
         ip: t('bambu_ui_unknown'),
         progress: 0,
         fileName: t('bambu_ui_no_file'),
         temps: { nozzle: 0, bed: 0, chamber: 0, nozzle_target: 0, bed_target: 0 },
       });
     }
+  } catch (error) {
+    console.error('Error getting printer data for interface:', error);
+    // Отправляем сообщение об ошибке
+    sendToPrinterWindow(printerId, 'bambu-data-update', printerId, {
+      status: 'error',
+      name: 'Error',
+      ip: t('bambu_ui_unknown'),
+      progress: 0,
+      fileName: t('bambu_ui_no_file'),
+      temps: { nozzle: 0, bed: 0, chamber: 0, nozzle_target: 0, bed_target: 0 },
+    });
   }
 }
 
 // Обработчик для пересылки данных Bambu Lab в окно вкладок
 ipcMain.on('send-bambu-data', (event, printerId, data) => {
-  if (tabsWindow && !tabsWindow.isDestroyed()) {
-    console.log('Sending Bambu data to tabs window for printer:', printerId);
-    tabsWindow.webContents.send('bambu-data-update', printerId, data);
-  }
+  console.log('Sending Bambu data to tabs window for printer:', printerId);
+  sendToPrinterWindow(printerId, 'bambu-data-update', printerId, data);
 });
 
 // ===== BAMBU LAB CAMERA MANAGEMENT =====
@@ -2164,8 +2109,8 @@ function startCameraUpdates(printerId) {
   const interval = setInterval(async () => {
     const imageDataUrl = await fetchBambuCamera(cleanIp, accessCode, model);
 
-    if (imageDataUrl && tabsWindow && !tabsWindow.isDestroyed()) {
-      tabsWindow.webContents.send('bambu-camera-update', printerId, imageDataUrl);
+    if (imageDataUrl) {
+      sendToPrinterWindow(printerId, 'bambu-camera-update', printerId, imageDataUrl);
     }
   }, 3000);
 
@@ -2174,8 +2119,8 @@ function startCameraUpdates(printerId) {
   // Первая загрузка сразу
   (async () => {
     const imageDataUrl = await fetchBambuCamera(cleanIp, accessCode, model);
-    if (imageDataUrl && tabsWindow && !tabsWindow.isDestroyed()) {
-      tabsWindow.webContents.send('bambu-camera-update', printerId, imageDataUrl);
+    if (imageDataUrl) {
+      sendToPrinterWindow(printerId, 'bambu-camera-update', printerId, imageDataUrl);
     }
   })();
 }
@@ -2752,7 +2697,5 @@ app.on('before-quit', async () => {
   }
   bambuConnections.clear();
 
-  if (tabsWindow && !tabsWindow.isDestroyed()) {
-    tabsWindow.destroy();
-  }
+  for (const window of [...printerWindows.values()]) window.destroy();
 });

@@ -919,9 +919,6 @@ import_without_password = Passwords and access codes in the file can only be rea
 
 # Printer interfaces window
 tabs_back_to_main = Back to main screen
-tabs_printer_interfaces = Printer Interfaces
-tabs_no_open_interfaces = No open interfaces
-tabs_click_printer_cards_to_open = Click on printer cards to open interfaces
 tabs_loading_interface = Loading interface
 tabs_interface_loaded = Interface loaded
 tabs_interface_load_failed = Failed to load interface

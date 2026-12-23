@@ -8,6 +8,8 @@ const HISTORY_DAYS = 90;
 const HISTORY_TICK = 30 * 1000;
 const HISTORY_CELL = 72; // ширина одного интервала на графике, px
 const HISTORY_LEVEL = 26; // высота одной ступени, px
+const HISTORY_OVERVIEW = 32; // столько интервалов видно почти без прокрутки
+const HISTORY_MAX_CELLS = 3000; // длиннее шкалу не строим
 const HISTORY_MINUTE = 60 * 1000;
 const HISTORY_INTERVALS = {
   '5m': 5 * HISTORY_MINUTE,
@@ -203,15 +205,36 @@ function updateHistoryFilters() {
     document.getElementById('historyPeriod').value !== 'custom';
 }
 
+function getHistoryRange() {
+  const { since, until } = getAnalyticsRange(
+    document.getElementById('historyPeriod').value,
+    getCustomRangeIfAny('history'),
+  );
+  return { since, until: Math.min(until, Date.now()) };
+}
+
+/** Выбран другой период: интервал подбирается так, чтобы период был виден почти целиком. */
+function changeHistoryPeriod() {
+  const { since, until } = getHistoryRange();
+  const fitting = Object.keys(HISTORY_INTERVALS).find(
+    (key) => (until - since) / HISTORY_INTERVALS[key] <= HISTORY_OVERVIEW,
+  );
+  document.getElementById('historyInterval').value = fitting ?? '1d';
+  renderStatusHistory();
+}
+
 /** График: по строке на принтер, ступени — статусы, площадь под линией закрашена цветом статуса. */
 function renderStatusHistory() {
   updateHistoryFilters();
   const printerId = document.getElementById('historyPrinter').value;
   const historyInterval = document.getElementById('historyInterval').value;
-  const { since, until } = getAnalyticsRange(
-    document.getElementById('historyPeriod').value,
-    getCustomRangeIfAny('history'),
-  );
+  const { since, until } = getHistoryRange();
+  // Мелкий интервал на длинном периоде дал бы бесконечную шкалу
+  for (const option of document.getElementById('historyInterval').options) {
+    option.disabled =
+      option.value !== '1d' &&
+      (until - since) / HISTORY_INTERVALS[option.value] > HISTORY_MAX_CELLS;
+  }
   const groups = groupHistory();
   const rows = printers
     .filter((p) => printerId === 'all' || String(p.id) === printerId)
@@ -232,13 +255,11 @@ function renderStatusHistory() {
     return;
   }
 
-  // Шкала начинается с первых данных, деления — на ровных отметках местного времени
+  // Шкала показывает весь выбранный период, деления — на ровных отметках местного времени
   const step = HISTORY_INTERVALS[historyInterval];
-  const first = Math.min(...rows.map((row) => row.segments[0].from));
-  const last = Math.max(...rows.map((row) => row.segments.at(-1).to));
-  const offset = new Date(first).getTimezoneOffset() * HISTORY_MINUTE;
-  const start = Math.floor((first - offset) / step) * step + offset;
-  const cells = Math.max(1, Math.ceil((last - start) / step));
+  const offset = new Date(since).getTimezoneOffset() * HISTORY_MINUTE;
+  const start = Math.floor((since - offset) / step) * step + offset;
+  const cells = Math.max(1, Math.ceil((until - start) / step));
   const toX = (ts) => ((ts - start) / step) * HISTORY_CELL;
 
   const scroll = element('history-scroll', card);

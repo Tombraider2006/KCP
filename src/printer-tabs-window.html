@@ -77,7 +77,7 @@
       /* КОНТЕЙНЕР ВКЛАДОК */
       .tabs-container {
         display: flex;
-        overflow-x: auto;
+        min-width: 0;
       }
 
       .tab-actions {
@@ -107,21 +107,19 @@
         box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
       }
 
-      /* ВКЛАДКА */
+      /* ВКЛАДКА: одна в окне, это просто подпись с именем принтера */
       .tab {
         padding: 12px 15px;
-        background: rgba(10, 22, 40, 0.6);
-        color: #7ea8c8;
+        background: rgba(0, 212, 255, 0.15);
+        color: #00d4ff;
+        text-shadow: 0 0 10px rgba(0, 212, 255, 0.5);
         border: none;
-        border-right: 1px solid rgba(0, 212, 255, 0.2);
-        cursor: pointer;
+        border-right: 1px solid rgba(0, 212, 255, 0.4);
+        pointer-events: none;
         display: flex;
         align-items: center;
         gap: 10px;
-        min-width: auto;
-        max-width: 220px;
-        flex-shrink: 0;
-        transition: all 0.3s ease;
+        min-width: 0;
         font-weight: 500;
         position: relative;
       }
@@ -133,29 +131,6 @@
         left: 0;
         width: 100%;
         height: 2px;
-        background: transparent;
-        transition: all 0.3s ease;
-      }
-
-      .tab:hover {
-        background: rgba(0, 212, 255, 0.1);
-        color: #00d4ff;
-      }
-
-      .tab:hover::before {
-        background: rgba(0, 212, 255, 0.4);
-      }
-
-      /* Открытый принтер — просто подпись; нажимаются только остальные */
-      .tab.active {
-        pointer-events: none;
-        background: rgba(0, 212, 255, 0.15);
-        color: #00d4ff;
-        text-shadow: 0 0 10px rgba(0, 212, 255, 0.5);
-        border-right-color: rgba(0, 212, 255, 0.4);
-      }
-
-      .tab.active::before {
         background: linear-gradient(90deg, #00d4ff, #4dabf7);
         box-shadow: 0 0 10px rgba(0, 212, 255, 0.8);
       }
@@ -165,7 +140,6 @@
         text-overflow: ellipsis;
         white-space: nowrap;
         font-size: 14px;
-        max-width: 150px;
       }
 
       /* КОНТЕНТ ВКЛАДОК */
@@ -176,49 +150,17 @@
         z-index: 1;
       }
 
-      .iframe-container {
-        width: 100%;
-        height: 100%;
-        display: none;
-        position: relative;
-      }
-
-      .iframe-container.active {
-        display: block;
-      }
-
-      /* СООБЩЕНИЕ "НЕТ ВКЛАДОК" */
-      .no-tabs {
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        height: 100%;
-        flex-direction: column;
-        gap: 15px;
-        background: rgba(10, 22, 40, 0.3);
-        border: 2px dashed rgba(0, 212, 255, 0.3);
-        margin: 20px;
-        border-radius: 15px;
-        padding: 40px;
-      }
-
-      .no-tabs #noTabsTitle {
-        color: #00d4ff;
-        font-size: 24px;
-        font-weight: 600;
-        text-shadow: 0 0 15px rgba(0, 212, 255, 0.5);
-      }
-
-      .no-tabs .loading-message {
-        color: #7ea8c8;
-        font-size: 16px;
-      }
-
       .printer-iframe {
         width: 100%;
         height: 100%;
         border: none;
         background: #000;
+      }
+
+      .iframe-container {
+        width: 100%;
+        height: 100%;
+        position: relative;
       }
 
       /* ИНДИКАТОР ЗАГРУЗКИ */
@@ -322,22 +264,6 @@
       }
 
       /* СКРОЛЛБАР ДЛЯ ВКЛАДОК */
-      .tabs-container::-webkit-scrollbar {
-        height: 8px;
-      }
-
-      .tabs-container::-webkit-scrollbar-track {
-        background: rgba(10, 22, 40, 0.5);
-      }
-
-      .tabs-container::-webkit-scrollbar-thumb {
-        background: rgba(0, 212, 255, 0.3);
-        border-radius: 4px;
-      }
-
-      .tabs-container::-webkit-scrollbar-thumb:hover {
-        background: rgba(0, 212, 255, 0.5);
-      }
     </style>
   </head>
   <body>
@@ -352,12 +278,6 @@
       <div class="tab-actions" id="tabActions"></div>
     </div>
     <div class="tab-content" id="tabContent">
-      <div class="no-tabs" id="noTabsMessage">
-        <div id="noTabsTitle">Нет открытых интерфейсов</div>
-        <div class="loading-message" id="noTabsHint">
-          Нажмите на карточки принтеров чтобы открыть интерфейсы
-        </div>
-      </div>
     </div>
 
     <script>
@@ -372,11 +292,7 @@
 
       function updateInterfaceLanguage() {
         document.documentElement.lang = localization.language;
-        document.title = t('printer_interfaces');
-        document.getElementById('windowTitle').textContent = t('printer_interfaces');
         document.getElementById('backButtonText').textContent = t('back_to_main');
-        document.getElementById('noTabsTitle').textContent = t('no_open_interfaces');
-        document.getElementById('noTabsHint').textContent = t('click_printer_cards_to_open');
         window.tabsManager?.renderActions();
       }
 
@@ -416,7 +332,6 @@
           // PrinterTabsManager initialized
           this.setupIPC();
           this.setupPostMessageProxy();
-          this.renderTabs();
           // ОБНОВЛЯЕМ ИНТЕРФЕЙС ПРИ ИНИЦИАЛИЗАЦИИ
           updateInterfaceLanguage();
         }
@@ -427,17 +342,7 @@
             this.addTab(printerData);
           });
 
-          ipcRenderer.on('focus-printer-tab', (event, printerId) => {
-            // Received focus-printer-tab event
-            this.focusTab(printerId);
-          });
-
           ipcRenderer.on('update-printer-tab', (event, printer) => this.updateTab(printer));
-          // Принтер удалён: закрываем его вкладку, а если она была последней - и всё окно
-          ipcRenderer.on('remove-printer-tab', (event, printerId) => {
-            this.closeTab(printerId);
-            if (this.tabs.size === 0) window.close();
-          });
           ipcRenderer.on('printer-interface-failed', (event, printerId, reason) =>
             this.showLoadError(printerId, reason),
           );
@@ -523,6 +428,7 @@
           tab.url = url;
           tab.element.querySelector('.tab-name').textContent =
             `${tab.isBambu ? '🎋' : '🖨️'} ${printer.name}`;
+          document.title = printer.name;
           this.renderActions();
           if (needsReload && !tab.isBambu) this.retryLoad(printer.id);
         }
@@ -597,25 +503,17 @@
           const tabId = printerData.id;
           // Adding tab for printer
 
-          if (this.tabs.has(tabId)) {
-            // Tab already exists, focusing
-            this.focusTab(tabId);
-            return;
-          }
-
           // Создаем вкладку
           const tabElement = document.createElement('div');
           tabElement.className = 'tab';
           tabElement.dataset.tabId = tabId;
 
           const printerIcon = printerData.type === 'bambu' ? '🎋' : '🖨️';
-          tabElement.innerHTML = `
-                    <span class="tab-name">${printerIcon} ${printerData.name}</span>
-                `;
-
-          tabElement.addEventListener('click', () => {
-            this.focusTab(tabId);
-          });
+          const tabName = document.createElement('span');
+          tabName.className = 'tab-name';
+          tabName.textContent = `${printerIcon} ${printerData.name}`;
+          tabElement.appendChild(tabName);
+          document.title = printerData.name;
 
           // Создаем контейнер для iframe
           const iframeContainer = document.createElement('div');
@@ -635,13 +533,15 @@
                     ></iframe>
                     <div class="loading-indicator" id="loading-${tabId}">
                         <div class="loading-spinner"></div>
-                        <p>${t('loading_interface')} ${printerData.name}...</p>
+                        <p></p>
                     </div>
                 `;
 
           const iframe = iframeContainer.querySelector('.printer-iframe');
 
           const loadingIndicator = iframeContainer.querySelector('.loading-indicator');
+          loadingIndicator.querySelector('p').textContent =
+            `${t('loading_interface')} ${printerData.name}...`;
 
           // Обработчики событий iframe
           iframe.addEventListener('load', () => {
@@ -691,79 +591,11 @@
             isBambu: isBambu,
           });
 
-          // Активируем новую вкладку
-          this.focusTab(tabId);
-          if (printerData.hasPlug) ipcRenderer.send('printer-tab-action', tabId, 'power-status');
-
-          // Скрываем сообщение "нет вкладок"
-          document.getElementById('noTabsMessage').style.display = 'none';
-
-          // Tab added successfully
-        }
-
-        focusTab(tabId) {
-          if (!this.tabs.has(tabId)) {
-            // Tab not found for focusing
-            return;
-          }
-
-          // Focusing tab
-
-          // Деактивируем все вкладки
-          this.tabs.forEach((tab, id) => {
-            tab.element.classList.remove('active');
-            tab.container.classList.remove('active');
-          });
-
-          // Активируем выбранную вкладку
-          const tab = this.tabs.get(tabId);
-          tab.element.classList.add('active');
-          tab.container.classList.add('active');
-
           this.activeTabId = tabId;
           this.renderActions();
-        }
+          if (printerData.hasPlug) ipcRenderer.send('printer-tab-action', tabId, 'power-status');
 
-        closeTab(tabId) {
-          if (!this.tabs.has(tabId)) {
-            // Tab not found for closing
-            return;
-          }
-
-          // Closing tab
-
-          const tab = this.tabs.get(tabId);
-
-          // Для Bambu Lab останавливаем обновления камеры
-          if (tab.isBambu) {
-            // Stopping camera updates
-            ipcRenderer.send('stop-camera-updates', tabId);
-          }
-
-          // Удаляем элементы из DOM
-          tab.element.remove();
-          tab.container.remove();
-
-          // Удаляем из Map
-          this.tabs.delete(tabId);
-
-          // Уведомляем главный процесс о закрытии вкладки
-          ipcRenderer.send('close-printer-tab', tabId);
-
-          // Если это была активная вкладка, активируем другую
-          if (this.activeTabId === tabId) {
-            const remainingTabs = Array.from(this.tabs.keys());
-            if (remainingTabs.length > 0) {
-              this.focusTab(remainingTabs[0]);
-            } else {
-              this.activeTabId = null;
-              this.renderActions();
-              // Показываем сообщение "нет вкладок"
-              document.getElementById('noTabsMessage').style.display = 'flex';
-            }
-          }
-
-          // Tab closed
+          // Tab added successfully
         }
 
         retryLoad(tabId) {
@@ -774,8 +606,10 @@
 
             loadingIndicator.innerHTML = `
                         <div class="loading-spinner"></div>
-                        <p>${t('retry_loading')} ${tab.printer.name}...</p>
+                        <p></p>
                     `;
+            loadingIndicator.querySelector('p').textContent =
+              `${t('retry_loading')} ${tab.printer.name}...`;
             loadingIndicator.style.display = 'flex';
 
             // Retrying load
@@ -856,11 +690,6 @@
           } catch (error) {
             console.error('[CAMERA TABS] Error sending camera to iframe:', error);
           }
-        }
-
-        renderTabs() {
-          document.getElementById('noTabsMessage').style.display = 'flex';
-          console.log('Tabs manager rendered');
         }
       }
 

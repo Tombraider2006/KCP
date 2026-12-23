@@ -726,15 +726,15 @@
         <div class="modal-body">
           <div class="history-toolbar">
             <label for="historyPeriod" data-i18n="period">Period:</label>
-            <select id="historyPeriod" onchange="renderStatusHistory()">
+            <select id="historyPeriod" onchange="changeHistoryPeriod()">
               <option value="1d" data-i18n="period_day">Day</option>
               <option value="7d" data-i18n="period_week" selected>Week</option>
               <option value="30d" data-i18n="period_month">Month</option>
               <option value="custom" data-i18n="period_custom">Custom</option>
             </select>
             <span id="historyCustomRange" hidden>
-              <input type="date" id="historyFrom" onchange="renderStatusHistory()" /> —
-              <input type="date" id="historyTo" onchange="renderStatusHistory()" />
+              <input type="date" id="historyFrom" onchange="changeHistoryPeriod()" /> —
+              <input type="date" id="historyTo" onchange="changeHistoryPeriod()" />
             </span>
             <label for="historyPrinter" data-i18n="printer_filter">Printer:</label>
             <select id="historyPrinter" onchange="renderStatusHistory()"></select>

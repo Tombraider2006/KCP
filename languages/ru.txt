@@ -919,9 +919,6 @@ import_without_password = Пароли и коды доступа в файле 
 
 # Окно интерфейсов принтеров
 tabs_back_to_main = Вернуться на главный экран
-tabs_printer_interfaces = Интерфейсы принтеров
-tabs_no_open_interfaces = Нет открытых интерфейсов
-tabs_click_printer_cards_to_open = Нажмите на карточки принтеров чтобы открыть интерфейсы
 tabs_loading_interface = Загрузка интерфейса
 tabs_interface_loaded = Интерфейс загружен
 tabs_interface_load_failed = Не удалось загрузить интерфейс
