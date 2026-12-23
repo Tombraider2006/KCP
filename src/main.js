@@ -30,12 +30,12 @@ const APP_VERSION = packageJson.version;
 
 // Локальные модули
 import { encrypt, decrypt } from './encryption.js';
-import DiagnosticsReporter from './diagnostics.js';
 import BambuLabAdapter from './bambu-printer-adapter.js';
 import TuyaAdapter from './tuya-adapter.js';
 import HomeAssistantAdapter from './homeassistant-adapter.js';
 import WebServer from './web-server.js';
 import { checkForUpdates } from './update-checker.js';
+import { fetchHttpSnapshot } from './camera-snapshot.js';
 import { autoMigrate, forceCleanup } from './data-migration.js';
 import {
   t,
@@ -46,7 +46,6 @@ import {
 } from './localization.js';
 
 const store = new CachedStore();
-const reporter = new DiagnosticsReporter();
 
 let mainWindow;
 let tray = null;
@@ -127,18 +126,6 @@ let isWebServerEnabled = false;
 //      - bambu-interface-ready, request-bambu-data
 //      - sendBambuDataToInterface() (2777-2844)
 //      - send-bambu-data
-//
-// DOMAIN 6: DIAGNOSTICS & TELEMETRY (Lines 3213-3288)
-//  6.1 IPC Handlers (3213-3287)
-//      - diagnostics-track-printer-added, diagnostics-update-printers
-//      - diagnostics-track-feature, diagnostics-track-analytics-view
-//      - diagnostics-track-export, diagnostics-track-smartplug-config
-//      - diagnostics-update-smartplugs-stats, diagnostics-track-batch-add
-//      - diagnostics-track-network-scan, diagnostics-track-print-event
-//      - diagnostics-update-temperatures, diagnostics-track-manual-plug-toggle
-//      - diagnostics-track-webserver-start, diagnostics-track-analytics-open
-//      - diagnostics-track-help-page-open, diagnostics-force-sync
-//      - diagnostics-set-theme, diagnostics-set-webserver
 //
 // DOMAIN 7: WEB SERVER (Lines 3289-3452)
 //  7.1 Management Functions (3294-3451)
@@ -1972,74 +1959,8 @@ async function fetchBambuCamera(ip, accessCode, model = 'P1S') {
     console.log(`[CAMERA] bambu-js failed: ${error.message}`);
 
     // Если bambu-js не работает, пробуем HTTP метод
-    try {
-      console.log(`[CAMERA] Trying HTTP method for ${ip}`);
-
-      // Пробуем разные HTTP URL для камеры
-      const urls = [
-        `http://${ip}:8080/?action=stream`,
-        `http://${ip}:8080/stream`,
-        `http://${ip}:8080/cam.jpg`,
-        `http://${ip}:8080/jpeg`,
-        `http://${ip}/cgi-bin/mjpg/video.cgi?channel=0&subtype=1`,
-        `http://${ip}/cam.jpg`,
-      ];
-
-      for (const url of urls) {
-        try {
-          console.log(`[CAMERA] Trying HTTP URL: ${url}`);
-
-          const response = await new Promise((resolve, reject) => {
-            const client = url.startsWith('https') ? https : http;
-            const req = client.get(
-              url,
-              {
-                timeout: 3000,
-                headers: {
-                  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-                },
-              },
-              resolve,
-            );
-
-            req.on('error', reject);
-            req.setTimeout(3000, () => reject(new Error('Timeout')));
-          });
-
-          if (response.statusCode === 200) {
-            console.log(`[CAMERA] HTTP success on: ${url}`);
-
-            // Получаем изображение
-            const chunks = [];
-            response.on('data', (chunk) => chunks.push(chunk));
-
-            await new Promise((resolve, reject) => {
-              response.on('end', resolve);
-              response.on('error', reject);
-              setTimeout(() => reject(new Error('Timeout')), 5000);
-            });
-
-            const buffer = Buffer.concat(chunks);
-            const base64 = buffer.toString('base64');
-            const dataUrl = `data:image/jpeg;base64,${base64}`;
-
-            console.log(`[CAMERA] HTTP image converted, size: ${buffer.length} bytes`);
-            return dataUrl;
-          }
-        } catch (httpError) {
-          console.log(`[CAMERA] HTTP failed for ${url}: ${httpError.message}`);
-          continue;
-        }
-      }
-
-      throw new Error('All HTTP methods failed');
-    } catch (httpError) {
-      console.log(`[CAMERA] HTTP method failed: ${httpError.message}`);
-
-      // Если и HTTP не работает, возвращаем null
-      console.log('[CAMERA] All camera methods failed');
-      return null;
-    }
+    const frame = await fetchHttpSnapshot(ip);
+    return frame && `data:image/jpeg;base64,${frame.toString('base64')}`;
   }
 }
 
@@ -2105,24 +2026,23 @@ function startCameraUpdates(printerId) {
     console.log(`[CAMERA] Using guessed model: ${model} (from name: ${printerName})`);
   }
 
-  // Загружаем камеру каждые 3 секунды (чтобы не нагружать принтер)
-  const interval = setInterval(async () => {
-    const imageDataUrl = await fetchBambuCamera(cleanIp, accessCode, model);
-
-    if (imageDataUrl) {
-      sendToPrinterWindow(printerId, 'bambu-camera-update', printerId, imageDataUrl);
+  // Загружаем камеру каждые 3 секунды (чтобы не нагружать принтер). Когда камера
+  // не отвечает, попытка длится дольше: следующую не начинаем, пока не закончилась эта
+  let loading = false;
+  const update = async () => {
+    if (loading) return;
+    loading = true;
+    try {
+      const imageDataUrl = await fetchBambuCamera(cleanIp, accessCode, model);
+      if (imageDataUrl) {
+        sendToPrinterWindow(printerId, 'bambu-camera-update', printerId, imageDataUrl);
+      }
+    } finally {
+      loading = false;
     }
-  }, 3000);
-
-  cameraIntervals.set(printerId, interval);
-
-  // Первая загрузка сразу
-  (async () => {
-    const imageDataUrl = await fetchBambuCamera(cleanIp, accessCode, model);
-    if (imageDataUrl) {
-      sendToPrinterWindow(printerId, 'bambu-camera-update', printerId, imageDataUrl);
-    }
-  })();
+  };
+  cameraIntervals.set(printerId, setInterval(update, 3000));
+  update();
 }
 
 /**
@@ -2287,83 +2207,6 @@ ipcMain.handle('bambu-start-print', async (event, printerId, fileName) => {
   }
 });
 
-// IPC Handlers for diagnostics
-ipcMain.handle('diagnostics-track-printer-added', (event, printerType) => {
-  reporter.trackPrinterAdded(printerType);
-});
-
-ipcMain.handle('diagnostics-update-printers', (event, printers) => {
-  reporter.updatePrintersCount(printers);
-  reporter.updateSmartPlugsStats(printers);
-});
-
-ipcMain.handle('diagnostics-track-feature', (event, featureName) => {
-  reporter.trackFeatureUsage(featureName);
-});
-
-ipcMain.handle('diagnostics-track-analytics-view', () => {
-  reporter.trackAnalyticsView();
-});
-
-ipcMain.handle('diagnostics-track-export', (event, format) => {
-  reporter.trackExport(format);
-});
-
-// === НОВЫЕ IPC ОБРАБОТЧИКИ АНАЛИТИКИ v1.5.36 ===
-
-ipcMain.handle('diagnostics-track-smartplug-config', (event, type, configured) => {
-  reporter.trackSmartPlugConfig(type, configured);
-});
-
-ipcMain.handle('diagnostics-update-smartplugs-stats', (event, printers) => {
-  reporter.updateSmartPlugsStats(printers);
-});
-
-ipcMain.handle('diagnostics-track-batch-add', (event, count) => {
-  reporter.trackBatchAdd(count);
-});
-
-ipcMain.handle('diagnostics-track-network-scan', () => {
-  reporter.trackNetworkScan();
-});
-
-ipcMain.handle('diagnostics-track-print-event', (event, eventType) => {
-  reporter.trackPrintEvent(eventType);
-});
-
-ipcMain.handle('diagnostics-update-temperatures', (event, data) => {
-  reporter.updateTemperatures(data);
-});
-
-ipcMain.handle('diagnostics-track-manual-plug-toggle', () => {
-  reporter.trackManualPlugToggle();
-});
-
-ipcMain.handle('diagnostics-track-webserver-start', (event, port) => {
-  reporter.trackWebServerStart(port);
-});
-
-ipcMain.handle('diagnostics-track-analytics-open', () => {
-  reporter.trackAnalyticsOpen();
-});
-
-ipcMain.handle('diagnostics-track-help-page-open', () => {
-  reporter.trackHelpPageOpen();
-});
-
-ipcMain.handle('diagnostics-force-sync', async () => {
-  await reporter.sync(true); // force = true
-  return { success: true };
-});
-
-ipcMain.handle('diagnostics-set-theme', (event, theme) => {
-  reporter.setCurrentTheme(theme);
-});
-
-ipcMain.handle('diagnostics-set-webserver', (event, enabled) => {
-  reporter.setWebServerEnabled(enabled);
-});
-
 // ===== WEB SERVER MANAGEMENT =====
 
 /**
@@ -2383,9 +2226,6 @@ ipcMain.handle('start-web-server', async (event, port) => {
     isWebServerEnabled = true;
     store.set('webServerEnabled', true);
     store.set('webServerPort', port || 8000);
-
-    // Обновляем статус в телеметрии
-    reporter.setWebServerEnabled(true);
 
     console.log(`[WebServer] ✅ Запущен на порту ${result.port}`);
 
@@ -2416,9 +2256,6 @@ ipcMain.handle('stop-web-server', async () => {
     await webServer.stop();
     isWebServerEnabled = false;
     store.set('webServerEnabled', false);
-
-    // Обновляем статус в телеметрии
-    reporter.setWebServerEnabled(false);
 
     // Отправляем обновление в renderer
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -2546,10 +2383,6 @@ app.whenReady().then(async () => {
   // Выполняем миграцию данных перед инициализацией
   await performStartupMigration();
 
-
-  await reporter.initialize();
-  reporter.trackSession();
-
   initLanguages();
   createMainWindow();
 
@@ -2560,7 +2393,6 @@ app.whenReady().then(async () => {
     try {
       await webServer.start(webServerPort);
       isWebServerEnabled = true;
-      reporter.setWebServerEnabled(true); // Обновляем телеметрию
       console.log(`[WebServer] ✅ Автозапуск на порту ${webServerPort}`);
     } catch (error) {
       console.error('[WebServer] Ошибка автозапуска:', error);
@@ -2674,7 +2506,6 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', async () => {
   isQuitting = true;
-  reporter.flush();
 
   // Stop web server
   if (webServer.isRunning) {

@@ -92,31 +92,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('web-server-status', (event, ...args) => callback(...args)),
   removeWebServerStatusListener: () => ipcRenderer.removeAllListeners('web-server-status'),
 
-  diagnostics: {
-    trackPrinterAdded: (type) => ipcRenderer.invoke('diagnostics-track-printer-added', type),
-    updatePrinters: (list) => ipcRenderer.invoke('diagnostics-update-printers', list),
-    trackFeature: (name) => ipcRenderer.invoke('diagnostics-track-feature', name),
-    trackAnalyticsView: () => ipcRenderer.invoke('diagnostics-track-analytics-view'),
-    trackExport: (format) => ipcRenderer.invoke('diagnostics-track-export', format),
-    forceSync: () => ipcRenderer.invoke('diagnostics-force-sync'),
-    setTheme: (theme) => ipcRenderer.invoke('diagnostics-set-theme', theme),
-    setWebServer: (enabled) => ipcRenderer.invoke('diagnostics-set-webserver', enabled),
-
-    // === НОВЫЕ МЕТОДЫ АНАЛИТИКИ v1.5.36 ===
-    trackSmartPlugConfig: (type, configured) =>
-      ipcRenderer.invoke('diagnostics-track-smartplug-config', type, configured),
-    updateSmartPlugsStats: (printers) =>
-      ipcRenderer.invoke('diagnostics-update-smartplugs-stats', printers),
-    trackBatchAdd: (count) => ipcRenderer.invoke('diagnostics-track-batch-add', count),
-    trackNetworkScan: () => ipcRenderer.invoke('diagnostics-track-network-scan'),
-    trackPrintEvent: (eventType) => ipcRenderer.invoke('diagnostics-track-print-event', eventType),
-    updateTemperatures: (data) => ipcRenderer.invoke('diagnostics-update-temperatures', data),
-    trackManualPlugToggle: () => ipcRenderer.invoke('diagnostics-track-manual-plug-toggle'),
-    trackWebServerStart: (port) => ipcRenderer.invoke('diagnostics-track-webserver-start', port),
-    trackAnalyticsOpen: () => ipcRenderer.invoke('diagnostics-track-analytics-open'),
-    trackHelpPageOpen: () => ipcRenderer.invoke('diagnostics-track-help-page-open'),
-  },
-
   // Tuya Smart Plug Management
   setupTuya: (config) => ipcRenderer.invoke('setup-tuya', config),
   tuyaGetDevices: () => ipcRenderer.invoke('tuya-get-devices'),

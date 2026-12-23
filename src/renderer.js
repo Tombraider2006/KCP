@@ -207,6 +207,7 @@ async function initApp() {
         loadLocalization();
         currentLang = BROWSER_LANGUAGE;
         updateInterfaceLanguage();
+        renderGuide();
         resetPrinterCards();
         updatePrintersDisplay();
         if (document.getElementById('analyticsModal').style.display === 'block') {
@@ -1406,13 +1407,6 @@ async function toggleWebServer() {
       const result = await window.electronAPI.startWebServer(port);
 
       if (result.success) {
-        // Отслеживаем запуск веб-сервера для телеметрии
-        try {
-          await window.electronAPI.diagnostics.trackWebServerStart(port);
-        } catch (e) {
-          console.error('[WebServer] Track start error:', e);
-        }
-
         addConsoleMessage(
           `✅ ${t('web_server_started', { url: result.info.url })}`,
           'success',
@@ -1460,30 +1454,23 @@ async function openWebInterfaceLink(event) {
   }
 }
 
-async function openWebServerHelp() {
-  try {
-    // АНАЛИТИКА: отслеживаем открытие помощи
-    await window.electronAPI.diagnostics
-      .trackHelpPageOpen()
-      .catch((e) => console.error('[Analytics]', e));
+let currentGuide = null;
 
-    // Открываем полную страницу руководства по web-серверу
-    const helpUrl = 'https://tomich.fun/webserver-guide';
+/** Встроенное руководство: webserver, tuya или homeassistant. */
+function openGuide(name) {
+  currentGuide = name;
+  renderGuide();
+  document.getElementById('guideModal').style.display = 'block';
+}
 
-    await window.electronAPI.openExternalLink(helpUrl);
-    addConsoleMessage(
-      '📖 ' +
-        t('web_docs_opened'),
-      'info',
-    );
-  } catch (error) {
-    console.error('Error opening help:', error);
-    addConsoleMessage(
-      '❌ ' +
-        t('web_docs_error'),
-      'error',
-    );
-  }
+function renderGuide() {
+  if (!currentGuide) return;
+  document.getElementById('guideTitle').textContent = t(`help_${currentGuide}_title`);
+  document.getElementById('guideContent').innerHTML = getGuideContent(currentGuide);
+}
+
+function closeGuide() {
+  document.getElementById('guideModal').style.display = 'none';
 }
 
 // Слушаем обновления статуса web-сервера от main процесса
@@ -1755,11 +1742,6 @@ async function deleteAllPrinters() {
 
 // ФУНКЦИЯ ДЛЯ ОТКРЫТИЯ ВЕБ-ИНТЕРФЕЙСА ПРИНТЕРА В ОКНЕ С ВКЛАДКАМИ
 async function openPrinterWebInterface(printerId) {
-  // Отслеживаем открытие веб-интерфейса
-  if (window.electronAPI?.diagnostics?.trackFeature) {
-    window.electronAPI.diagnostics.trackFeature('web_interface_opened');
-  }
-
   const printer = printers.find((p) => p.id === printerId);
   if (!printer) return;
 
@@ -1892,8 +1874,6 @@ function playCompletionSound() {
   }
 }
 
-let reportedPrintersCount = -1;
-
 // Функция для обновления счетчика принтеров
 function updatePrintersCounter() {
   const counts = {
@@ -1921,11 +1901,6 @@ function updatePrintersCounter() {
   if (printingElement) printingElement.textContent = counts.printing;
   if (offlineElement) offlineElement.textContent = counts.offline;
 
-  // Для телеметрии важно только число принтеров по видам
-  if (printers.length !== reportedPrintersCount) {
-    reportedPrintersCount = printers.length;
-    window.electronAPI.diagnostics.updatePrinters(printers);
-  }
   if (readyElement) readyElement.textContent = counts.ready;
   if (pausedElement) pausedElement.textContent = counts.paused;
   if (errorElement) errorElement.textContent = counts.error;
@@ -3111,20 +3086,6 @@ async function updatePrinterData(printer) {
         window.electronAPI.updatePrinterData(printer.id, printerStatusData);
       }
 
-      // Обновляем температурные данные для телеметрии
-      try {
-        const tempData = {
-          temps: {
-            nozzle: printer.data?.extruder?.temperature || 0,
-            bed: printer.data?.heater_bed?.temperature || 0,
-          },
-          mcu_temp: printer.data?.mcu_temp || 0,
-        };
-        await window.electronAPI.diagnostics.updateTemperatures(tempData);
-      } catch (e) {
-        console.error('[Temperatures] Update error:', e);
-      }
-
       debugPrinterData(printer, 'HTTP update');
     }
   } catch (error) {
@@ -3248,8 +3209,6 @@ function updatePrinterStatus(printer) {
     (hasActiveFile && isActive !== false && (progress === undefined || progress < 1));
 
   // Сохраняем предыдущий статус для отслеживания изменений
-  const previousStatus = printer.status;
-
   if (state === 'printing') {
     printer.status = 'printing';
   } else if (state === 'paused') {
@@ -3276,19 +3235,6 @@ function updatePrinterStatus(printer) {
       if (!printer.connectionType) {
         printer.requiresAuth = false;
       }
-    }
-  }
-
-  // Отслеживаем события печати для телеметрии
-  if (previousStatus !== printer.status) {
-    try {
-      if (printer.status === 'complete') {
-        window.electronAPI.diagnostics.trackPrintEvent('success');
-      } else if (printer.status === 'error') {
-        window.electronAPI.diagnostics.trackPrintEvent('error');
-      }
-    } catch (e) {
-      console.error('[PrintEvents] Track error:', e);
     }
   }
 }
@@ -3406,15 +3352,6 @@ function resetPrinterCards() {
 async function openAnalyticsModal() {
   const modal = document.getElementById('analyticsModal');
   if (!modal) return;
-
-  // АНАЛИТИКА: отслеживаем открытие аналитики
-  try {
-    await window.electronAPI.diagnostics.trackAnalyticsOpen();
-    await window.electronAPI.diagnostics.trackAnalyticsView();
-    await window.electronAPI.diagnostics.trackFeature('analytics_opened');
-  } catch (e) {
-    console.error('[Analytics] Track analytics open error:', e);
-  }
 
   populateAnalyticsPrinterSelect();
   document.getElementById('analyticsPeriod').value = '7d';
@@ -4944,14 +4881,6 @@ function exportLogs() {
 }
 
 async function exportAnalytics() {
-  // Отслеживаем экспорт аналитики
-  try {
-    await window.electronAPI.diagnostics.trackExport('analytics');
-    await window.electronAPI.diagnostics.trackFeature('analytics_exported');
-  } catch (e) {
-    console.error('[Analytics] Track export error:', e);
-  }
-
   try {
     // Получаем версию приложения
     const appVersion = await window.electronAPI.getAppVersion();
@@ -5183,12 +5112,6 @@ async function savePrintersToStorage() {
     localStorage.setItem('3d-printer-printers', JSON.stringify(printersData));
   }
 
-  // Обновляем статистику умных розеток
-  try {
-    await window.electronAPI.diagnostics.updateSmartPlugsStats(printers);
-  } catch (e) {
-    console.error('[SmartPlugs] Update stats error:', e);
-  }
 }
 
 async function loadPrintersFromStorage() {
@@ -5268,11 +5191,6 @@ async function loadPrintersFromStorage() {
 
   // Обновляем глобальную ссылку для массовой печати
   window.printers = printers;
-
-  // Отправляем начальные данные о принтерах в телеметрию
-  if (window.api && window.api.diagnostics) {
-    window.api.diagnostics.updatePrinters(printers);
-  }
 
   // ПРИНУДИТЕЛЬНО сбрасываем ВСЕ флаги авторизации при загрузке
   printers.forEach((printer) => {
@@ -6204,13 +6122,6 @@ async function executeScan() {
     return;
   }
 
-  // АНАЛИТИКА: отслеживаем запуск сканирования
-  try {
-    await window.electronAPI.diagnostics.trackNetworkScan();
-  } catch (e) {
-    console.error('[Analytics] Track network scan error:', e);
-  }
-
   scanInProgress = true;
   foundPrintersInScan = [];
 
@@ -6531,13 +6442,6 @@ async function batchAddSelectedPrinters() {
       }, 200);
 
       addConsoleMessage(`🎉 ${t('batch_add_success')}: ${addedCount}`, 'success');
-
-      // АНАЛИТИКА: отслеживаем пакетное добавление
-      try {
-        await window.electronAPI.diagnostics.trackBatchAdd(addedCount);
-      } catch (e) {
-        console.error('[Analytics] Track batch add error:', e);
-      }
 
       // Обновляем список результатов сканирования
       displayScanResults(foundPrintersInScan);
@@ -7688,18 +7592,10 @@ function toggleTheme() {
     root.removeAttribute('data-theme');
     if (icon) icon.textContent = '🌙';
     localStorage.setItem('appTheme', 'dark');
-    // Обновляем текущую тему в телеметрии
-    if (window.electronAPI?.diagnostics?.setTheme) {
-      window.electronAPI.diagnostics.setTheme('dark');
-    }
   } else {
     root.setAttribute('data-theme', 'light');
     if (icon) icon.textContent = '☀️';
     localStorage.setItem('appTheme', 'light');
-    // Обновляем текущую тему в телеметрии
-    if (window.electronAPI?.diagnostics?.setTheme) {
-      window.electronAPI.diagnostics.setTheme('light');
-    }
   }
 }
 
@@ -7710,17 +7606,6 @@ if (savedTheme === 'light') {
   setTimeout(() => {
     const icon = document.getElementById('themeIcon');
     if (icon) icon.textContent = '☀️';
-    // Отправляем текущую тему в телеметрию
-    if (window.electronAPI?.diagnostics?.setTheme) {
-      window.electronAPI.diagnostics.setTheme('light');
-    }
-  }, 100);
-} else {
-  // Темная тема по умолчанию
-  setTimeout(() => {
-    if (window.electronAPI?.diagnostics?.setTheme) {
-      window.electronAPI.diagnostics.setTheme('dark');
-    }
   }, 100);
 }
 
@@ -7853,25 +7738,8 @@ function closeSmartPlugsModal() {
 /**
  * Открыть помощь по настройке умных розеток
  */
-async function openSmartPlugsHelp() {
-  // АНАЛИТИКА: отслеживаем открытие помощи
-  await window.electronAPI.diagnostics
-    .trackHelpPageOpen()
-    .catch((e) => console.error('[Analytics]', e));
-
-  // Определяем текущий выбранный тип
-  const selectedType = document.querySelector('input[name="plugType"]:checked')?.value || 'tuya';
-
-  // Формируем ссылку на полную страницу помощи (не якорь, а отдельная страница)
-  let helpUrl;
-  if (selectedType === 'tuya') {
-    helpUrl = 'https://tomich.fun/tuya-guide';
-  } else {
-    helpUrl = 'https://tomich.fun/homeassistant-guide';
-  }
-
-  // Открываем ссылку
-  window.electronAPI.openExternalLink(helpUrl);
+function openSmartPlugsHelp() {
+  openGuide(document.querySelector('input[name="plugType"]:checked')?.value || 'tuya');
 }
 
 // ===== МОДАЛЬНОЕ ОКНО ПОДТВЕРЖДЕНИЯ ВЫКЛЮЧЕНИЯ ПИТАНИЯ =====
@@ -7931,10 +7799,6 @@ async function confirmPowerOff() {
     // Выключаем розетку
     if (printer.tuyaDeviceId) {
       result = await window.electronAPI.tuyaControlDevice(printerId, 'turn_off');
-      // Отслеживаем использование Tuya
-      if (window.electronAPI?.diagnostics?.trackFeature) {
-        window.electronAPI.diagnostics.trackFeature('tuya_power_control_used');
-      }
     } else if (printer.haEntityId) {
       result = await window.electronAPI.haControlSwitch(printerId, 'turn_off');
 
@@ -7952,20 +7816,9 @@ async function confirmPowerOff() {
         }
       }
 
-      // Отслеживаем использование Home Assistant
-      if (window.electronAPI?.diagnostics?.trackFeature) {
-        window.electronAPI.diagnostics.trackFeature('homeassistant_power_control_used');
-      }
     }
 
     if (result && result.success) {
-      // Отслеживаем ручное переключение розетки для телеметрии
-      try {
-        await window.electronAPI.diagnostics.trackManualPlugToggle();
-      } catch (e) {
-        console.error('[Telemetry] Failed to track manual plug toggle:', e);
-      }
-
       setTimeout(() => {
         updatePrinterPowerStatus(printerId);
       }, 500);
@@ -8088,54 +7941,6 @@ function downloadUpdate() {
     closeUpdateModal();
   }
 }
-
-// ===== ТЕСТИРОВАНИЕ ТЕЛЕМЕТРИИ =====
-
-/**
- * Тестовая функция для отправки телеметрии
- * Вызовите в консоли: testTelemetrySend()
- */
-async function testTelemetrySend() {
-  try {
-    // Обновляем данные о принтерах
-    if (window.electronAPI && window.electronAPI.diagnostics) {
-      const printersData = {
-        count: printers.length,
-        klipper: printers.filter((p) => p.type === 'klipper' || !p.type).length,
-        bambu: printers.filter((p) => p.type === 'bambu').length,
-        list: printers.map((p) => ({ name: p.name, type: p.type || 'klipper' })),
-      };
-
-      addConsoleMessage(
-        `📊 Printers: ${printersData.count} (Klipper: ${printersData.klipper}, Bambu: ${printersData.bambu})`,
-        'info',
-      );
-      console.log('🖨️ Printers data:', printersData);
-
-      await window.electronAPI.diagnostics.updatePrinters(printers);
-      addConsoleMessage('💾 Local data updated', 'info');
-
-      // Принудительная отправка на сервер
-      addConsoleMessage('🌐 Sending to server...', 'info');
-      const result = await window.electronAPI.diagnostics.forceSync();
-
-      if (result && result.success) {
-        addConsoleMessage(`✅ Sent to server! Check: http://tomich.fun:3000`, 'success');
-        console.log('✅ Server confirmed receipt. Refresh dashboard in 5 seconds.');
-      } else {
-        addConsoleMessage('⚠️ Sync completed (check server)', 'warning');
-      }
-    } else {
-      addConsoleMessage('❌ Telemetry API not available', 'error');
-    }
-  } catch (error) {
-    addConsoleMessage(`❌ Error: ${error.message}`, 'error');
-    console.error('Telemetry error:', error);
-  }
-}
-
-// Делаем функцию доступной глобально для тестирования
-window.testTelemetrySend = testTelemetrySend;
 
 /**
  * Ручная проверка обновлений
@@ -8655,10 +8460,6 @@ async function togglePrinterPower(printerId) {
     let result;
     if (printer.tuyaDeviceId) {
       result = await window.electronAPI.tuyaControlDevice(printerId, 'turn_on');
-      // Отслеживаем использование Tuya
-      if (window.electronAPI?.diagnostics?.trackFeature) {
-        window.electronAPI.diagnostics.trackFeature('tuya_power_control_used');
-      }
     } else if (printer.haEntityId) {
       result = await window.electronAPI.haControlSwitch(printerId, 'turn_on');
 
@@ -8676,20 +8477,9 @@ async function togglePrinterPower(printerId) {
         }
       }
 
-      // Отслеживаем использование Home Assistant
-      if (window.electronAPI?.diagnostics?.trackFeature) {
-        window.electronAPI.diagnostics.trackFeature('homeassistant_power_control_used');
-      }
     }
 
     if (result && result.success) {
-      // Отслеживаем ручное переключение розетки для телеметрии
-      try {
-        await window.electronAPI.diagnostics.trackManualPlugToggle();
-      } catch (e) {
-        console.error('[Telemetry] Failed to track manual plug toggle:', e);
-      }
-
       setTimeout(() => {
         updatePrinterPowerStatus(printerId);
       }, 500);
@@ -8787,13 +8577,6 @@ window.electronAPI.onPrinterPoweredOff((data) => {
 
 window.electronAPI.onPrinterEmergencyShutdown((data) => {
   console.log('[SmartPlug] Emergency shutdown:', data);
-
-  // Отслеживаем аварийное отключение для телеметрии
-  try {
-    window.electronAPI.diagnostics.trackPrintEvent('emergency_shutdown');
-  } catch (e) {
-    console.error('[Telemetry] Failed to track emergency shutdown:', e);
-  }
 
   // Обновить UI
   updatePrinterPowerStatus(data.printerId);

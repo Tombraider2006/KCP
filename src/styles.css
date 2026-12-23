@@ -811,6 +811,7 @@ header {
   color: #b8d4e8;
 }
 
+.analytics-help-content .help-section ol,
 .analytics-help-content .help-section ul {
   margin-left: 20px;
   margin-top: 10px;

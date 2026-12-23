@@ -344,3 +344,36 @@ function getAnalyticsHelpContent() {
             </div>
         </div>`;
 }
+
+// Встроенные руководства: раздел (ключ заголовка) и число пунктов в нём; пункты — ключ_1, ключ_2…
+const GUIDES = {
+  webserver: [
+    ['help_webserver_1', 2],
+    ['help_webserver_2', 4],
+    ['help_webserver_3', 3],
+    ['help_webserver_4', 1],
+  ],
+  tuya: [
+    ['help_tuya_1', 2],
+    ['help_tuya_2', 5],
+    ['help_tuya_3', 2],
+    ['help_plugs_link', 2],
+    ['help_tuya_4', 2],
+  ],
+  homeassistant: [
+    ['help_homeassistant_1', 2],
+    ['help_homeassistant_2', 2],
+    ['help_homeassistant_3', 2],
+    ['help_plugs_link', 2],
+    ['help_homeassistant_4', 2],
+  ],
+};
+
+function getGuideContent(name) {
+  return GUIDES[name]
+    .map(([key, count]) => {
+      const items = Array.from({ length: count }, (_, i) => `<li>${t(`${key}_${i + 1}`)}</li>`);
+      return `<div class="help-section"><h4>${t(key)}</h4><ol>${items.join('')}</ol></div>`;
+    })
+    .join('');
+}

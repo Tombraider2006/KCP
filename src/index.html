@@ -1494,7 +1494,7 @@
           </div>
         </div>
         <div class="modal-footer">
-          <button class="btn btn-info" onclick="openWebServerHelp()" style="margin-right: auto">
+          <button class="btn btn-info" onclick="openGuide('webserver')" style="margin-right: auto">
             <span id="webServerHelpBtnText" data-i18n="web_server_btn_help">📖 Help</span>
           </button>
           <button class="btn btn-success" id="webServerToggleBtn" onclick="toggleWebServer()">
@@ -1707,6 +1707,22 @@
           <button class="btn" onclick="closeSmartPlugsModal()">
             <span data-i18n="close">Close</span>
           </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Встроенные руководства: web-сервер, Tuya, Home Assistant -->
+    <div id="guideModal" class="modal">
+      <div class="modal-content" style="max-width: 900px">
+        <div class="modal-header">
+          <h3 id="guideTitle"></h3>
+          <span class="close" onclick="closeGuide()">&times;</span>
+        </div>
+        <div class="modal-body">
+          <div class="analytics-help-content" id="guideContent"></div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-primary" onclick="closeGuide()" data-i18n="close">Close</button>
         </div>
       </div>
     </div>
