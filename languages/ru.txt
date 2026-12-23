@@ -263,8 +263,6 @@ close = Закрыть
 # Batch add and export/import
 batch_add_selected = Добавить выбранные
 batch_add_all = Добавить все
-printers_exported = Принтеры экспортированы
-printers_imported = Принтеры импортированы
 import_error = Ошибка импорта
 select_all = Выбрать все
 deselect_all = Снять выбор
@@ -546,7 +544,6 @@ bambu_warning_button = Понятно
 # Delete All Button
 deleteAllBtnText = Удалить все
 confirm_delete_all = Вы уверены, что хотите удалить ВСЕ принтеры?
-this_cannot_be_undone = Это действие необратимо!
 all_printers_deleted = Удалено принтеров:
 mass_print_btn = Отправить на печать
 mass_print_title = 📤 Массовая отправка файлов
@@ -913,6 +910,12 @@ localization_how = Как перевести программу на свой я
 localization_folder = Папка с файлами локализации:
 localization_restart = Положите свой файл в эту папку и перезапустите программу — язык появится в меню Language. При обновлении программы ваши файлы сохраняются.
 localization_share = Готовым переводом можно поделиться: приложите файл к сообщению на GitHub, чтобы его можно было добавить в следующую версию.
+delete_all_detail = Будет удалено принтеров: {count}. Вместе с ними удалятся их аналитика и история. Отменить это нельзя.
+export_error = Ошибка экспорта
+import_result = Импортировано принтеров: {count}
+import_duplicates = Пропущено, такой адрес уже есть в списке: {count}
+import_invalid = Пропущено записей с ошибками: {count}
+import_without_password = Пароли и коды доступа в файле может прочитать только та программа, которая его создала. Введите их заново: {names}
 
 # Окно интерфейсов принтеров
 tabs_back_to_main = Вернуться на главный экран

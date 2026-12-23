@@ -41,8 +41,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Encryption API for secure credential storage
   encrypt: (text) => ipcRenderer.invoke('encrypt-data', text),
   decrypt: (encryptedText) => ipcRenderer.invoke('decrypt-data', encryptedText),
-  encryptData: (text) => ipcRenderer.invoke('encrypt-data', text), // Алиас
-  decryptData: (encryptedText) => ipcRenderer.invoke('decrypt-data', encryptedText), // Алиас
+  showMessage: (options) => ipcRenderer.invoke('show-message', options),
 
   // Bambu Lab data transmission
   sendBambuData: (printerId, data) => ipcRenderer.send('send-bambu-data', printerId, data),

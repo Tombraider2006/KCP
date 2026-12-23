@@ -263,8 +263,6 @@ close = Close
 # Batch add and export/import
 batch_add_selected = Add Selected
 batch_add_all = Add All
-printers_exported = Printers exported
-printers_imported = Printers imported
 import_error = Import error
 select_all = Select All
 deselect_all = Deselect All
@@ -546,7 +544,6 @@ bambu_warning_button = Got it
 # Delete All Button
 deleteAllBtnText = Delete All
 confirm_delete_all = Are you sure you want to delete ALL printers?
-this_cannot_be_undone = This action cannot be undone!
 all_printers_deleted = Deleted printers:
 mass_print_btn = Send to Print
 mass_print_title = 📤 Mass File Printing
@@ -913,6 +910,12 @@ localization_how = How to translate the program into your language is explained 
 localization_folder = Folder with localization files:
 localization_restart = Put your file into this folder and restart the program: the language appears in the Language menu. Your files are kept when the program is updated.
 localization_share = You can share a finished translation: attach the file to an issue on GitHub so it can be included in the next version.
+delete_all_detail = Printers to be deleted: {count}. Their analytics and history will be deleted too. This cannot be undone.
+export_error = Export error
+import_result = Printers imported: {count}
+import_duplicates = Skipped, this address is already in the list: {count}
+import_invalid = Skipped entries with errors: {count}
+import_without_password = Passwords and access codes in the file can only be read by the program that created it. Enter them again: {names}
 
 # Printer interfaces window
 tabs_back_to_main = Back to main screen

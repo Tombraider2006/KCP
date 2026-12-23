@@ -1669,17 +1669,15 @@ async function removePrinter(printerId, event) {
  */
 async function deleteAllPrinters() {
   if (printers.length === 0) {
-    addConsoleMessage(t('no_printers'), 'warning');
+    tellUser(t('no_printers'));
     return;
   }
 
-  const confirmMessage = `⚠️ ${t('confirm_delete_all')}\n\n${t('this_cannot_be_undone')}`;
-
-  // Показываем уведомление и сразу удаляем (без блокирующего диалога)
-  addConsoleMessage(`🗑️ ${confirmMessage}`, 'warning');
-
-  // Небольшая задержка для показа уведомления
-  await new Promise((resolve) => setTimeout(resolve, 1000));
+  const confirmed = await askUser(t('confirm_delete_all'), {
+    detail: t('delete_all_detail', { count: printers.length }),
+    confirm: t('deleteAllBtnText'),
+  });
+  if (!confirmed) return;
 
   if (IS_DEV) {
     console.log(`[DeleteAll] Removing ${printers.length} printers`);
@@ -1721,9 +1719,10 @@ async function deleteAllPrinters() {
 
   sortPrinters();
   updatePrintersDisplay();
+  closeNetworkScanModal();
 
   addConsoleMessage(
-    `🗑️ ${t('all_printers_deleted') || `Deleted ${deletedCount} printers`}`,
+    `🗑️ ${t('all_printers_deleted')} ${deletedCount}`,
     'warning',
   );
 
@@ -6682,180 +6681,200 @@ async function batchAddAllPrinters() {
   await batchAddSelectedPrinters();
 }
 
-/**
- * Экспорт конфигурации принтеров в JSON файл
- */
+/** Вопрос пользователю в отдельном окне. Возвращает true, если он согласился. */
+async function askUser(message, { detail = '', confirm }) {
+  const answer = await window.electronAPI.showMessage({
+    type: 'warning',
+    message,
+    detail,
+    buttons: [t('cancel'), confirm],
+  });
+  return answer === 1;
+}
+
+/** Сообщение в отдельном окне и в журнале (журнал по умолчанию скрыт). */
+function tellUser(message, { type = 'info', detail = '' } = {}) {
+  addConsoleMessage([message, detail].filter(Boolean).join('\n'), type);
+  return window.electronAPI.showMessage({ type, message, detail, buttons: ['OK'] });
+}
+
+// Что, кроме имени и адреса, попадает в файл экспорта
+const EXPORTED_SETTINGS = {
+  klipper: ['port', 'webPort', 'customTempSensors'],
+  bambu: ['preferredProtocol'],
+};
+const EXPORTED_PLUG_SETTINGS = [
+  'tuyaDeviceId',
+  'haEntityId',
+  'autoShutdownEnabled',
+  'autoShutdownDelay',
+  'autoShutdownError',
+  'autoShutdownOverheat',
+];
+// Шифруются ключом этого компьютера: прочитать их сможет только эта же установка программы
+const EXPORTED_SECRETS = {
+  klipper: ['authUsername', 'authPassword'],
+  bambu: ['accessCode', 'serialNumber'],
+};
+
+/** Экспорт списка принтеров в файл JSON. */
 async function exportPrinters() {
   if (printers.length === 0) {
-    addConsoleMessage(t('no_printers'), 'warning');
+    tellUser(t('no_printers'));
     return;
   }
 
   try {
-    // Подготавливаем данные для экспорта
+    const exported = [...printers].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
     const exportData = {
       version: '1.0',
       exportDate: new Date().toISOString(),
-      printers: await Promise.all(
-        printers.map(async (p) => {
-          const data = {
-            name: p.name,
-            ip: p.ip,
-            type: p.type || 'klipper',
-          };
-
-          // Klipper-specific fields
-          if (p.type === 'klipper') {
-            data.port = p.port || 7125;
-            if (p.webPort) {
-              data.webPort = p.webPort;
-            }
-          }
-
-          // Bambu Lab specific fields
-          if (p.type === 'bambu') {
-            if (p.accessCode && window.electronAPI && window.electronAPI.encryptData) {
-              data.accessCode = await window.electronAPI.encryptData(p.accessCode);
-            }
-            if (p.serialNumber && window.electronAPI && window.electronAPI.encryptData) {
-              data.serialNumber = await window.electronAPI.encryptData(p.serialNumber);
-            }
-          }
-
-          return data;
-        }),
-      ),
+      printers: await Promise.all(exported.map(describePrinterForExport)),
     };
 
-    // Создаем Blob и скачиваем файл
-    const jsonStr = JSON.stringify(exportData, null, 2);
-    const blob = new Blob([jsonStr], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
-    a.href = url;
+    a.href = URL.createObjectURL(blob);
     a.download = `3d-printers-config-${new Date().toISOString().split('T')[0]}.json`;
-    document.body.appendChild(a);
     a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-
-    addConsoleMessage(`✅ ${t('printers_exported')}: ${printers.length}`, 'success');
+    // Файл записывается после выбора папки, поэтому адрес освобождаем не сразу
+    setTimeout(() => URL.revokeObjectURL(a.href), 10 * 60 * 1000);
   } catch (error) {
     console.error('Export error:', error);
-    addConsoleMessage(`❌ ${t('import_error')}: ${error.message}`, 'error');
+    tellUser(t('export_error'), { type: 'error', detail: error.message });
   }
 }
 
-/**
- * Импорт конфигурации принтеров из JSON файла
- */
-async function importPrinters() {
-  try {
-    // Создаем элемент input для выбора файла
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.json';
+async function describePrinterForExport(printer) {
+  const type = printer.type || 'klipper';
+  const data = { name: printer.name, ip: printer.ip, type };
 
-    input.onchange = async (event) => {
-      const file = event.target.files[0];
-      if (!file) return;
-
-      try {
-        const text = await file.text();
-        const importData = JSON.parse(text);
-
-        // Проверяем формат файла
-        if (!importData.version || !Array.isArray(importData.printers)) {
-          throw new Error(t('import_file_invalid'));
-        }
-
-        let importedCount = 0;
-        let skippedCount = 0;
-
-        for (const printerData of importData.printers) {
-          // Проверяем, не добавлен ли уже этот принтер (по IP)
-          if (printers.some((p) => p.ip === printerData.ip)) {
-            skippedCount++;
-            continue;
-          }
-
-          // Генерируем уникальное имя
-          const uniqueName = generateUniquePrinterName(printerData.name);
-
-          const printer = {
-            id: generateId(),
-            name: uniqueName,
-            ip: printerData.ip,
-            type: printerData.type || 'klipper',
-            addedAt: Date.now(), // Время добавления
-          };
-
-          // Klipper specific fields
-          if (printerData.type === 'klipper') {
-            printer.port = printerData.port || 7125;
-            if (printerData.webPort) {
-              printer.webPort = printerData.webPort;
-            }
-          }
-
-          // Bambu Lab specific fields
-          if (printerData.type === 'bambu') {
-            if (printerData.accessCode && window.electronAPI && window.electronAPI.decryptData) {
-              try {
-                printer.accessCode = await window.electronAPI.decryptData(printerData.accessCode);
-              } catch (e) {
-                // Если расшифровка не удалась, пропускаем поле
-                console.warn('Failed to decrypt accessCode:', e);
-              }
-            }
-            if (printerData.serialNumber && window.electronAPI && window.electronAPI.decryptData) {
-              try {
-                printer.serialNumber = await window.electronAPI.decryptData(
-                  printerData.serialNumber,
-                );
-              } catch (e) {
-                // Если расшифровка не удалась, пропускаем поле
-                console.warn('Failed to decrypt serialNumber:', e);
-              }
-            }
-          }
-
-          printers.push(printer);
-          importedCount++;
-
-          addConsoleMessage(`✅ ${t('printer_added')} ${printer.name}`, 'success');
-        }
-
-        if (importedCount > 0) {
-          await savePrintersToStorage();
-          sortPrinters();
-          updatePrintersDisplay();
-
-          // Тестируем подключение к импортированным принтерам
-          for (const printer of printers.slice(-importedCount)) {
-            testPrinterConnection(printer, true);
-          }
-
-          let message = `🎉 ${t('printers_imported')}: ${importedCount}`;
-          if (skippedCount > 0) {
-            message += ` (${t('already_added')}: ${skippedCount})`;
-          }
-          addConsoleMessage(message, 'success');
-        } else {
-          addConsoleMessage(`ℹ️ ${t('already_added')}: ${skippedCount}`, 'info');
-        }
-      } catch (error) {
-        console.error('Import error:', error);
-        addConsoleMessage(`❌ ${t('import_error')}: ${error.message}`, 'error');
-      }
-    };
-
-    input.click();
-  } catch (error) {
-    console.error('Import error:', error);
-    addConsoleMessage(`❌ ${t('import_error')}: ${error.message}`, 'error');
+  for (const key of [...EXPORTED_SETTINGS[type], ...EXPORTED_PLUG_SETTINGS]) {
+    if (printer[key] !== undefined) data[key] = printer[key];
   }
+
+  // Пароль, который просили не сохранять, не сохраняем и в файл
+  if (type === 'klipper') data.authSave = printer.authSave !== false;
+  if (data.authSave !== false) {
+    for (const key of EXPORTED_SECRETS[type]) {
+      if (printer[key]) data[key] = await window.electronAPI.encrypt(printer[key]);
+    }
+  }
+  return data;
+}
+
+/** Импорт принтеров из файла JSON, созданного экспортом. */
+function importPrinters() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json';
+  input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    try {
+      await importPrintersFromText(await file.text());
+    } catch (error) {
+      console.error('Import error:', error);
+      tellUser(t('import_error'), { type: 'error', detail: error.message });
+    }
+  };
+  input.click();
+}
+
+function parsePrintersFile(text) {
+  let data;
+  try {
+    // Угловые скобки убираем: имена из файла попадают в разметку страницы
+    data = JSON.parse(text, (key, value) =>
+      typeof value === 'string' ? value.replace(/[<>]/g, '') : value,
+    );
+  } catch {
+    data = null;
+  }
+  if (!data?.version || !Array.isArray(data.printers)) throw new Error(t('import_file_invalid'));
+  return data.printers;
+}
+
+function isValidImportedPrinter(data) {
+  return (
+    typeof data?.ip === 'string' &&
+    /^[\w.:-]+$/.test(data.ip) &&
+    Object.hasOwn(EXPORTED_SETTINGS, data.type || 'klipper')
+  );
+}
+
+/** Расшифрованное значение или null, если файл создан на другом компьютере. */
+async function decryptImported(value) {
+  const text = await window.electronAPI.decrypt(value);
+  const stillEncrypted = /^[0-9a-f]{32}:[0-9a-f]{32}:[0-9a-f]+$/.test(text);
+  return stillEncrypted ? null : text;
+}
+
+async function importPrintersFromText(text) {
+  const imported = [];
+  const withoutPassword = [];
+  let duplicates = 0;
+  let invalid = 0;
+
+  for (const data of parsePrintersFile(text)) {
+    if (!isValidImportedPrinter(data)) {
+      invalid++;
+      continue;
+    }
+    if (printers.some((p) => p.ip === data.ip)) {
+      duplicates++;
+      continue;
+    }
+
+    const type = data.type || 'klipper';
+    const printer = {
+      id: generateId(),
+      name: generateUniquePrinterName(String(data.name || data.ip)),
+      ip: data.ip,
+      type,
+      status: 'offline',
+      data: {},
+      lastUpdate: null,
+      connectionType: null,
+      order: printers.length,
+      addedAt: Date.now() + imported.length,
+    };
+    for (const key of [...EXPORTED_SETTINGS[type], ...EXPORTED_PLUG_SETTINGS]) {
+      if (data[key] !== undefined) printer[key] = data[key];
+    }
+    if (type === 'klipper') {
+      printer.port = data.port || 7125;
+      if (data.authSave !== undefined) printer.authSave = data.authSave;
+    }
+
+    for (const key of EXPORTED_SECRETS[type]) {
+      if (!data[key]) continue;
+      const value = await decryptImported(data[key]);
+      if (value !== null) printer[key] = value;
+      else if (!withoutPassword.includes(printer.name)) withoutPassword.push(printer.name);
+    }
+
+    printers.push(printer);
+    imported.push(printer);
+  }
+
+  if (imported.length > 0) {
+    await savePrintersToStorage();
+    sortPrinters();
+    updatePrintersDisplay();
+    for (const printer of imported) testPrinterConnection(printer, true);
+  }
+
+  const details = [];
+  if (duplicates) details.push(t('import_duplicates', { count: duplicates }));
+  if (invalid) details.push(t('import_invalid', { count: invalid }));
+  if (withoutPassword.length) {
+    details.push(t('import_without_password', { names: withoutPassword.join(', ') }));
+  }
+  tellUser(t('import_result', { count: imported.length }), {
+    type: withoutPassword.length || invalid ? 'warning' : 'info',
+    detail: details.join('\n\n'),
+  });
 }
 
 // ===== ОБРАБОТЧИКИ СОБЫТИЙ =====

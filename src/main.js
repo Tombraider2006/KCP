@@ -414,6 +414,21 @@ function setLanguage(code) {
 
 ipcMain.handle('get-languages-folder', () => getLanguagesDir());
 
+// Окно с сообщением или вопросом; возвращает номер нажатой кнопки
+ipcMain.handle('show-message', async (event, { type, message, detail, buttons }) => {
+  const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
+    type,
+    title: '3D Printer Control Panel',
+    message,
+    detail,
+    buttons,
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  return response;
+});
+
 ipcMain.handle('open-languages-folder', () => {
   const folder = getLanguagesDir();
   fs.mkdirSync(folder, { recursive: true });
