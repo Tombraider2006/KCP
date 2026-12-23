@@ -12,11 +12,21 @@ const KEY_LENGTH = 32; // 256 bits
 const IV_LENGTH = 16; // 128 bits
 const AUTH_TAG_LENGTH = 16; // 128 bits
 
+let encryptionKey = null; // обещание: параллельные вызовы ждут одно чтение с диска
+
+function getEncryptionKey() {
+  encryptionKey ??= loadEncryptionKey().catch((error) => {
+    encryptionKey = null;
+    throw error;
+  });
+  return encryptionKey;
+}
+
 /**
  * Получает или создаёт уникальный ключ шифрования для этой установки
  * Ключ привязан к конкретной машине и пользователю
  */
-async function getEncryptionKey() {
+async function loadEncryptionKey() {
   const StoreModule = await import('electron-store');
   const Store = StoreModule.default;
   const store = new Store({ name: 'security' });

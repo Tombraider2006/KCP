@@ -14,7 +14,13 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import fs, { readFileSync } from 'fs';
 import os from 'os';
-import Store from 'electron-store';
+import CachedStore from './cached-store.js';
+import {
+  hasEventLog,
+  readEventLog,
+  appendEventLog,
+  rewriteEventLog,
+} from './event-log.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -39,7 +45,7 @@ import {
   getLocalization,
 } from './localization.js';
 
-const store = new Store();
+const store = new CachedStore();
 const reporter = new DiagnosticsReporter();
 
 let mainWindow;
@@ -189,6 +195,7 @@ async function performStartupMigration() {
     // Выполняем миграцию только если есть проблемы
     if (!diagnostics.isValid) {
       const result = await autoMigrate();
+      store.reload(); // миграция пишет в файл сама
 
       if (result.success && !result.skipped) {
         console.log('[DataMigration] ✅ Fixed data issues automatically');
@@ -200,6 +207,7 @@ async function performStartupMigration() {
 
     try {
       await forceCleanup();
+      store.reload();
       console.log('[DataMigration] ✅ Reset to defaults');
     } catch (cleanupError) {
       console.error('[DataMigration] ❌ Reset failed:', cleanupError.message);
@@ -1035,10 +1043,32 @@ ipcMain.handle('store-set', (event, key, value) => {
   return true;
 });
 
+// До версии 1.6.72 журналы лежали в файле настроек: переносим их один раз
+function moveEventLogsFromStore() {
+  if (!hasEventLog('statusHistory')) {
+    const history = store.get('statusHistory');
+    rewriteEventLog('statusHistory', Array.isArray(history) ? history : []);
+    store.delete('statusHistory');
+  }
+  if (!hasEventLog('analyticsEvents')) {
+    const { events, ...settings } = store.get('analytics') ?? {};
+    rewriteEventLog('analyticsEvents', Array.isArray(events) ? events : []);
+    if (events) store.set('analytics', settings);
+  }
+}
+
+ipcMain.handle('event-log-read', (event, name) => {
+  moveEventLogsFromStore();
+  return readEventLog(name);
+});
+ipcMain.handle('event-log-append', (event, name, records) => appendEventLog(name, records));
+ipcMain.handle('event-log-rewrite', (event, name, records) => rewriteEventLog(name, records));
+
 // Migration handlers
 ipcMain.handle('migrate-data', async () => {
   try {
     const result = await autoMigrate();
+    store.reload();
     return result;
   } catch (error) {
     return { success: false, error: error.message };
@@ -1048,6 +1078,9 @@ ipcMain.handle('migrate-data', async () => {
 ipcMain.handle('force-cleanup', async () => {
   try {
     const result = await forceCleanup();
+    store.reload();
+    rewriteEventLog('statusHistory', []);
+    rewriteEventLog('analyticsEvents', []);
     return result;
   } catch (error) {
     return { success: false, error: error.message };
@@ -2536,10 +2569,7 @@ function notifyWebServerPrinterStatus(printerId, status) {
  */
 ipcMain.handle('update-printer-data', (event, printerId, data) => {
   try {
-    // Сохраняем данные в структурированный менеджер
-    structuredManager.updatePrinterData(printerId, data);
-
-    // Отправляем в web-сервер
+    // Сохраняем данные и отправляем в web-сервер
     notifyWebServerPrinterUpdate(printerId, data);
     notifyWebServerPrinterStatus(printerId, data);
 
@@ -2699,6 +2729,7 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', async () => {
   isQuitting = true;
+  reporter.flush();
 
   // Stop web server
   if (webServer.isRunning) {

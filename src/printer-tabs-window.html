@@ -433,10 +433,21 @@
           });
 
           ipcRenderer.on('update-printer-tab', (event, printer) => this.updateTab(printer));
-          ipcRenderer.on('remove-printer-tab', (event, printerId) => this.closeTab(printerId));
+          // Принтер удалён: закрываем его вкладку, а если она была последней - и всё окно
+          ipcRenderer.on('remove-printer-tab', (event, printerId) => {
+            this.closeTab(printerId);
+            if (this.tabs.size === 0) window.close();
+          });
           ipcRenderer.on('printer-interface-failed', (event, printerId, reason) =>
             this.showLoadError(printerId, reason),
           );
+          // Розетку могли переключить и без программы
+          setInterval(() => {
+            const tab = this.tabs.get(this.activeTabId);
+            if (tab?.printer.hasPlug) {
+              ipcRenderer.send('printer-tab-action', this.activeTabId, 'power-status');
+            }
+          }, 30000);
           ipcRenderer.on('printer-power-state', (event, printerId, isOn) => {
             const tab = this.tabs.get(printerId);
             if (!tab || tab.powerOn === isOn) return;

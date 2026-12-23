@@ -38,6 +38,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   storeGet: (key, defaultValue) => ipcRenderer.invoke('store-get', key, defaultValue),
   storeSet: (key, value) => ipcRenderer.invoke('store-set', key, value),
 
+  // Журналы событий: записи дописываются в конец файла
+  readEventLog: (name) => ipcRenderer.invoke('event-log-read', name),
+  appendEventLog: (name, records) => ipcRenderer.invoke('event-log-append', name, records),
+  rewriteEventLog: (name, records) => ipcRenderer.invoke('event-log-rewrite', name, records),
+
   // Encryption API for secure credential storage
   encrypt: (text) => ipcRenderer.invoke('encrypt-data', text),
   decrypt: (encryptedText) => ipcRenderer.invoke('decrypt-data', encryptedText),

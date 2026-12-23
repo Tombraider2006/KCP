@@ -197,7 +197,6 @@ header {
   border-radius: 12px;
   box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
   border: 1px solid rgba(0, 255, 255, 0.2);
-  backdrop-filter: blur(10px);
   margin-bottom: 15px;
 }
 
@@ -212,9 +211,10 @@ header {
 }
 
 /* ===== КОНТЕЙНЕР ПРИНТЕРОВ ===== */
+/* Список принтеров: всегда один столбец */
 .printers-container {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 15px;
 }
 
@@ -227,11 +227,15 @@ header {
   transition: all 0.3s ease;
   cursor: pointer;
   position: relative;
-  overflow: hidden;
+  overflow: clip;
+  overflow-clip-margin: 45px; /* свечение рамки выходит за карточку */
   display: flex;
   gap: 16px;
   container-type: inline-size;
   box-shadow: 0 4px 20px rgba(0, 212, 255, 0.2);
+  /* Карточки за пределами экрана браузер не рисует */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 200px;
 }
 
 .printer-card:hover {
@@ -331,20 +335,30 @@ header {
 }
 
 /* ===== АНИМАЦИИ МИГАНИЯ ===== */
-.printer-card.printing {
-  animation: blinkStatus 2s infinite;
+/* Свечение — отдельный слой, меняется только его прозрачность: это делает видеокарта,
+   карточка не перерисовывается. За пределами экрана анимация не идёт (content-visibility) */
+.printer-card.printing::after,
+.printer-card.paused::after,
+.printer-card.error::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  z-index: -1; /* под текстом карточки */
+  border: 2px solid rgba(var(--status-rgb), 0.9);
+  border-radius: inherit;
+  background: rgba(var(--status-rgb), 0.12);
+  box-shadow: 0 8px 35px rgba(var(--status-rgb), 0.6);
+  opacity: 0;
+  animation: blinkStatus 1.5s infinite;
 }
 
-.printer-card.paused,
-.printer-card.error {
-  animation: blinkStatus 1.5s infinite;
+.printer-card.printing::after {
+  animation-duration: 2s;
 }
 
 @keyframes blinkStatus {
   50% {
-    background: rgba(var(--status-rgb), 0.12);
-    box-shadow: 0 8px 35px rgba(var(--status-rgb), 0.6);
-    border-color: rgba(var(--status-rgb), 0.9);
+    opacity: 1;
   }
 }
 
@@ -443,6 +457,10 @@ header {
   word-break: break-word;
   flex: 1;
   color: #b8d4e8;
+}
+
+.info-item[hidden] {
+  display: none;
 }
 
 /* ===== КАРТОЧКА: слева данные, справа статус и крупный процент ===== */
@@ -1133,7 +1151,6 @@ header {
   }
 
   .printers-container {
-    grid-template-columns: 1fr;
     gap: 12px;
   }
 
@@ -1188,7 +1205,6 @@ header {
 
 @media (min-width: 1920px) {
   .printers-container {
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
     gap: 18px;
   }
 
@@ -1199,7 +1215,6 @@ header {
 
 @media (min-width: 2560px) {
   .printers-container {
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
     gap: 20px;
   }
 }
@@ -1628,8 +1643,6 @@ body::after {
 /* Glassmorphism для карточек принтеров - мутное объёмное стекло */
 :root[data-theme='light'] .printer-card {
   background: var(--card-bg);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
   border: 1px solid var(--border-color);
   border-top: 1px solid rgba(255, 255, 255, 0.6);
   border-left: 1px solid rgba(255, 255, 255, 0.6);
@@ -1641,8 +1654,6 @@ body::after {
 
 :root[data-theme='light'] .printer-card:hover {
   background: rgba(255, 255, 255, 0.35);
-  backdrop-filter: blur(25px) saturate(200%);
-  -webkit-backdrop-filter: blur(25px) saturate(200%);
   transform: translateY(-2px);
   box-shadow:
     0 12px 40px rgba(31, 38, 135, 0.2),

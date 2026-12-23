@@ -207,6 +207,7 @@ async function initApp() {
         loadLocalization();
         currentLang = BROWSER_LANGUAGE;
         updateInterfaceLanguage();
+        resetPrinterCards();
         updatePrintersDisplay();
         if (document.getElementById('analyticsModal').style.display === 'block') {
           populateAnalyticsPrinterSelect();
@@ -237,7 +238,8 @@ async function initApp() {
   await Promise.all([
     loadPrintersFromStorage(),
     loadTelegramSettings(),
-    loadAnalytics(),
+    // Сначала события: при первом запуске новой версии они переносятся из настроек
+    loadAnalyticsEvents().then(loadAnalytics),
     startStatusHistory(),
     window.electronAPI.storeGet('showEventLog', false).then(showEventLog),
   ]);
@@ -250,7 +252,7 @@ async function initApp() {
   addConsoleMessage(t('add_printers_hint'), 'info');
 
   // Опрашиваем все принтеры сразу, не дожидаясь интервала опроса
-  printers.forEach((printer) => testPrinterConnection(printer));
+  printers.forEach((printer) => queuePrinterTask(printer, 'poll', testPrinterConnection));
 
   // Запускаем периодические обновления
   startPeriodicUpdates();
@@ -296,10 +298,27 @@ async function loadAnalytics() {
   } catch {}
 }
 
+const ANALYTICS_DAYS = 90;
+
+/** События аналитики лежат в отдельном журнале; записи старше 90 дней удаляются при запуске. */
+async function loadAnalyticsEvents() {
+  const events = await window.electronAPI.readEventLog('analyticsEvents');
+  const oldest = Date.now() - ANALYTICS_DAYS * 24 * 60 * 60 * 1000;
+  analytics.events = events.filter((e) => e.ts >= oldest);
+  if (analytics.events.length < events.length) await rewriteAnalyticsEvents();
+}
+
+/** Нужно после удаления событий; новые дописывает trackStatusTransition. */
+function rewriteAnalyticsEvents() {
+  delete eventLogQueue.analyticsEvents; // эти записи уже есть в analytics.events
+  return window.electronAPI.rewriteEventLog('analyticsEvents', analytics.events);
+}
+
 async function saveAnalytics() {
   try {
     if (window.electronAPI && window.electronAPI.storeSet) {
-      await window.electronAPI.storeSet('analytics', analytics);
+      const { events, ...settings } = analytics;
+      await window.electronAPI.storeSet('analytics', settings);
     }
   } catch {}
 }
@@ -360,6 +379,7 @@ function debugPrinterData(printer, source) {
 // Журнал событий виден, только если включён в меню «Вид → Логи»
 function showEventLog(visible) {
   document.getElementById('eventLogSection').hidden = !visible;
+  scrollEventLog();
 }
 
 // Функция для обновления языка интерфейса
@@ -1493,6 +1513,7 @@ function closeClearAnalyticsModal() {
 
 async function confirmClearAnalytics() {
   analytics.events = [];
+  await rewriteAnalyticsEvents();
   clearStatusHistory();
   await saveAnalytics();
   addConsoleMessage('📈 ' + t('analytics_cleared'), 'warning');
@@ -1520,6 +1541,7 @@ async function clearPrinterAnalytics() {
 
   const beforeCount = analytics.events.length;
   analytics.events = analytics.events.filter((e) => String(e.printerId) !== String(printerId));
+  await rewriteAnalyticsEvents();
   const afterCount = analytics.events.length;
   const removed = beforeCount - afterCount;
 
@@ -1539,11 +1561,11 @@ async function clearPrinterAnalytics() {
 
 async function clearOrphanedAnalytics() {
   // Find current printer IDs
-  const currentPrinterIds = printers.map((p) => String(p.id));
+  const currentPrinterIds = new Set(printers.map((p) => String(p.id)));
 
   // Find orphaned events (events from deleted printers)
   const orphanedEvents = analytics.events.filter(
-    (e) => !currentPrinterIds.includes(String(e.printerId)),
+    (e) => !currentPrinterIds.has(String(e.printerId)),
   );
 
   if (orphanedEvents.length === 0) {
@@ -1573,15 +1595,14 @@ async function clearOrphanedAnalytics() {
   const beforeCount = analytics.events.length;
 
   // Keep only events from current printers
-  analytics.events = analytics.events.filter((e) =>
-    currentPrinterIds.includes(String(e.printerId)),
-  );
+  analytics.events = analytics.events.filter((e) => currentPrinterIds.has(String(e.printerId)));
+  await rewriteAnalyticsEvents();
 
-  clearStatusHistory((id) => currentPrinterIds.includes(id));
+  clearStatusHistory((id) => currentPrinterIds.has(id));
 
   // Clean up wattage settings for orphaned printers
   Object.keys(analytics.wattageByPrinter).forEach((pid) => {
-    if (!currentPrinterIds.includes(String(pid))) {
+    if (!currentPrinterIds.has(String(pid))) {
       delete analytics.wattageByPrinter[pid];
     }
   });
@@ -1710,6 +1731,7 @@ async function deleteAllPrinters() {
 
   // Очищаем аналитику
   analytics.events = [];
+  await rewriteAnalyticsEvents();
   clearStatusHistory();
   analytics.wattageByPrinter = {};
 
@@ -1833,9 +1855,14 @@ function closeAboutModal() {
   document.getElementById('aboutModal').style.display = 'none';
 }
 
+let soundPlayingUntil = 0;
+
 // Функция для воспроизведения звука завершения (Windows XP)
 function playCompletionSound() {
   const audio = document.getElementById('completionSound');
+  // Событие сразу у многих принтеров — один сигнал
+  if (Date.now() < soundPlayingUntil) return;
+  soundPlayingUntil = Date.now() + 1500;
   if (audio) {
     console.log('🔊 Audio element found, playing sound...');
 
@@ -1865,6 +1892,8 @@ function playCompletionSound() {
   }
 }
 
+let reportedPrintersCount = -1;
+
 // Функция для обновления счетчика принтеров
 function updatePrintersCounter() {
   const counts = {
@@ -1892,8 +1921,9 @@ function updatePrintersCounter() {
   if (printingElement) printingElement.textContent = counts.printing;
   if (offlineElement) offlineElement.textContent = counts.offline;
 
-  // Отправляем данные о принтерах в телеметрию
-  if (window.electronAPI && window.electronAPI.diagnostics) {
+  // Для телеметрии важно только число принтеров по видам
+  if (printers.length !== reportedPrintersCount) {
+    reportedPrintersCount = printers.length;
     window.electronAPI.diagnostics.updatePrinters(printers);
   }
   if (readyElement) readyElement.textContent = counts.ready;
@@ -1970,16 +2000,7 @@ function trackStatusTransition(printerId, fromStatus, toStatus) {
   const printerIdStr = String(printerId);
   const ev = { printerId: printerIdStr, ts: Date.now(), from: fromStatus, to: toStatus };
   analytics.events.push(ev);
-
-  // Log event creation
-  const printer = printers.find((p) => String(p.id) === printerIdStr);
-  const printerName = printer ? printer.name : 'Unknown';
-  console.log(`📊 Analytics Event: ${printerName} (${printerIdStr}): ${fromStatus} → ${toStatus}`);
-
-  // keep only last 90 days to limit growth
-  const ninetyDaysAgo = Date.now() - 90 * 24 * 60 * 60 * 1000;
-  analytics.events = analytics.events.filter((e) => e.ts >= ninetyDaysAgo);
-  saveAnalytics();
+  queueEventLog('analyticsEvents', ev);
 
   // Проверяем на новые события неэффективности
   checkForNewInefficiency(printerIdStr);
@@ -1993,18 +2014,14 @@ function findInefficiencyPeriods(printerId, since, until) {
   const MAX_GAP = 10 * 60 * 1000;
   const MAX_PAUSE = 7 * 60 * 1000;
 
-  // Ensure printerId is string for consistent comparison
-  const printerIdStr = String(printerId);
-  const events = analytics.events
-    .filter((e) => {
-      const eventPrinterIdStr = String(e.printerId);
-      return (
-        e.ts >= since &&
-        e.ts <= until &&
-        (printerIdStr === 'all' || eventPrinterIdStr === printerIdStr)
-      );
-    })
-    .sort((a, b) => a.ts - b.ts);
+  // Каждый принтер отдельно: простой одного не заканчивается, когда начал печатать другой
+  const groups = groupAnalyticsEvents(printerId, since, until);
+  return [...groups.values()]
+    .flatMap((events) => findPrinterInefficiency(events, MAX_GAP, MAX_PAUSE))
+    .sort((a, b) => a.from - b.from);
+}
+
+function findPrinterInefficiency(events, MAX_GAP, MAX_PAUSE) {
   const periods = [];
   let lastPrintEnd = null;
   let lastPauseStart = null;
@@ -2199,41 +2216,71 @@ function sendInefficiencyReasonNotification(from, to, reason) {
   }
 }
 
-function renderInefficiencyTab(printerId, custom) {
-  let since = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  if (custom) since = custom.from;
-  const until = custom ? custom.to : Date.now();
-  const periods = findInefficiencyPeriods(printerId, since, until);
+function renderInefficiencyList(list, periods) {
   if (periods.length === 0) {
-    return `<div class="analytics-card analytics-empty">🎉 ${t('no_inefficiency')}</div>`;
+    list.innerHTML = `<div class="analytics-card analytics-empty">🎉 ${t('no_inefficiency')}</div>`;
+    return;
   }
-  const rows = periods
-    .map((p) => {
-      const from = new Date(p.from).toLocaleString();
-      const to = new Date(p.to).toLocaleString();
-      const dur = formatDuration(p.duration);
-      const reason = p.reason || '';
-      const hasComment = reason.trim().length > 0;
-      const printer = printers.find((pr) => pr.id === p.printerId);
-      const printerName = printer ? printer.name : t('unknown_printer');
+  list.replaceChildren();
+  appendInParts(list, periods, (period) =>
+    list.insertAdjacentHTML('beforeend', renderInefficiencyCard(period)),
+  );
+}
 
-      // Статус и цвета
-      const statusBg = hasComment ? '#2ecc71' : '#f39c12';
-      const statusText = hasComment ? t('ineff_status_has_comment') : t('ineff_status_no_comment');
-      const statusIcon = hasComment ? '✅' : '📝';
+/**
+ * Длинный список показывает частями: следующая добавляется, когда до неё долистали.
+ * @param {Element} parent
+ * @param {Array} items
+ * @param {Function} append - добавляет в parent один элемент списка
+ */
+function appendInParts(parent, items, append) {
+  const PART = 30;
+  let count = 0;
+  const end = document.createElement('div'); // отметка в конце показанного
+  end.style.height = '1px';
+  const addPart = () => {
+    end.remove();
+    items.slice(count, count + PART).forEach(append);
+    count += PART;
+    if (count >= items.length) return;
+    parent.append(end);
+    // Новое наблюдение сработает и тогда, когда отметка осталась на экране
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      addPart();
+    });
+    observer.observe(end);
+  };
+  addPart();
+}
 
-      // Превью комментария
-      const commentPreview = hasComment
-        ? reason.length > 80
-          ? reason.substring(0, 80) + '...'
-          : reason
-        : '';
+function renderInefficiencyCard(p) {
+  const from = new Date(p.from).toLocaleString();
+  const to = new Date(p.to).toLocaleString();
+  const dur = formatDuration(p.duration);
+  const reason = p.reason || '';
+  const hasComment = reason.trim().length > 0;
+  const printer = printers.find((pr) => pr.id === p.printerId);
+  const printerName = printer ? printer.name : t('unknown_printer');
 
-      // Тип события
-      const typeText = p.type === 'gap' ? t('ineff_type_gap') : t('ineff_type_pause');
-      const typeIcon = p.type === 'gap' ? '⏸️' : '⏯️';
+  // Статус и цвета
+  const statusBg = hasComment ? '#2ecc71' : '#f39c12';
+  const statusText = hasComment ? t('ineff_status_has_comment') : t('ineff_status_no_comment');
+  const statusIcon = hasComment ? '✅' : '📝';
 
-      return `
+  // Превью комментария
+  const commentPreview = hasComment
+    ? reason.length > 80
+      ? reason.substring(0, 80) + '...'
+      : reason
+    : '';
+
+  // Тип события
+  const typeText = p.type === 'gap' ? t('ineff_type_gap') : t('ineff_type_pause');
+  const typeIcon = p.type === 'gap' ? '⏸️' : '⏯️';
+
+  return `
             <div class="analytics-card" style="position: relative; cursor: pointer; transition: all 0.3s ease; border-left: 4px solid ${statusBg};" 
                  onclick="openInefficiencyCommentModal(${p.from}, ${p.to}, '${p.printerId}', '${p.type}')"
                  onmouseenter="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 4px 12px rgba(0,212,255,0.3)';"
@@ -2285,9 +2332,6 @@ function renderInefficiencyTab(printerId, custom) {
                 `
                 }
             </div>`;
-    })
-    .join('');
-  return `<div>${rows}</div>`;
 }
 
 // Переменная для хранения текущего периода неэффективности в модальном окне
@@ -2460,7 +2504,7 @@ function renderInefficiency(printerId, custom) {
 
   drawIneffMarkers('ineffChart', series);
   const list = document.getElementById('ineffList');
-  if (list) list.innerHTML = renderInefficiencyTab(printerId, custom);
+  if (list) renderInefficiencyList(list, periods);
 }
 
 function drawIneffMarkers(canvasId, series) {
@@ -2609,7 +2653,7 @@ async function testBambuLabConnection(printer, isManualCheck = false) {
     printer.connectionType = null;
     printer.requiresAuth = false; // Сбрасываем флаг при отключении
     updatePrinterDisplay(printer);
-    updatePrintersDisplay();
+    debouncedUpdatePrintersCounter();
     return false;
   }
 
@@ -2633,6 +2677,7 @@ async function testBambuLabConnection(printer, isManualCheck = false) {
       printer.status = result.status === 'offline' ? 'ready' : result.status;
       printer.connectionType = `MQTT (${result.protocol.toUpperCase()})`;
       printer.lastUpdate = new Date();
+      const protocolChanged = printer.preferredProtocol !== result.protocol;
       printer.preferredProtocol = result.protocol;
 
       // Update printer data
@@ -2640,8 +2685,7 @@ async function testBambuLabConnection(printer, isManualCheck = false) {
         printer.data = result.data;
       }
 
-      // Save preferred protocol
-      savePrintersToStorage();
+      if (protocolChanged) savePrintersToStorage();
 
       connectionRetries[printer.id] = 0;
       retryAttempts[printer.id] = 0;
@@ -2653,7 +2697,7 @@ async function testBambuLabConnection(printer, isManualCheck = false) {
       );
       updatePrinterDisplay(printer);
       debouncedSortPrinters();
-      updatePrintersDisplay();
+      debouncedUpdatePrintersCounter();
 
       return true;
     } else {
@@ -2675,7 +2719,7 @@ async function testBambuLabConnection(printer, isManualCheck = false) {
     printer.lastUpdate = new Date();
     updatePrinterDisplay(printer);
     debouncedSortPrinters();
-    updatePrintersDisplay();
+    debouncedUpdatePrintersCounter();
     return false;
   }
 }
@@ -2693,7 +2737,7 @@ async function handleBambuPrinterUpdate(updateData) {
   // Update display
   updatePrinterDisplay(printer);
   debouncedSortPrinters();
-  updatePrintersDisplay();
+  debouncedUpdatePrintersCounter();
 
   // Send data to Bambu interface if window is open
   await sendPrinterDataToBambuInterface(printer.id);
@@ -2791,7 +2835,7 @@ async function testKlipperConnection(printer, isManualCheck = false) {
   printer.lastUpdate = new Date();
   updatePrinterDisplay(printer);
   debouncedSortPrinters();
-  updatePrintersDisplay();
+  debouncedUpdatePrintersCounter();
 
   debugPrinterData(printer, 'test connection');
 
@@ -2809,7 +2853,6 @@ async function discoverPrinterObjects(printer) {
       const data = await response.json();
       if (data.result && data.result.objects) {
         printer.availableObjects = data.result.objects;
-        console.log(`📋 ${printer.name} - Available objects:`, printer.availableObjects);
         updatePrinterDisplay(printer);
       }
     }
@@ -2847,12 +2890,6 @@ async function getPrinterObjects(printer) {
         obj.startsWith('heater_generic '),
       );
       queryObjects = [...queryObjects, ...tempSensors, ...tempFans, ...heaterGeneric];
-
-      console.log(`🌡️ ${printer.name} - Temperature sensors found:`, [
-        ...tempSensors,
-        ...tempFans,
-        ...heaterGeneric,
-      ]);
     }
 
     const queryString = queryObjects.join('&');
@@ -3184,7 +3221,7 @@ function sortPrinters() {
   });
 
   const newOrder = printers.map((p) => p.id);
-  if (JSON.stringify(oldOrder) !== JSON.stringify(newOrder)) {
+  if (oldOrder.some((id, i) => id !== newOrder[i])) {
     updatePrintersDisplay();
   }
 }
@@ -3254,11 +3291,6 @@ function updatePrinterStatus(printer) {
       console.error('[PrintEvents] Track error:', e);
     }
   }
-
-  const progressPercent = getProgressNumber(printer);
-  console.log(
-    `Printer ${printer.name}: state=${state}, status=${printer.status}, progress=${progressPercent}%, filename=${filename}, hasActiveFile=${hasActiveFile}, isActivelyPrinting=${isActivelyPrinting}`,
-  );
 }
 
 // ============================================================================
@@ -3297,97 +3329,76 @@ function updatePrintersDisplay() {
     return;
   }
 
-  container.innerHTML = printers
-    .map((printer) => {
-      ensurePrinterType(printer);
-      const printerTypeLabel = printer.type === 'bambu' ? '🎋 Bambu Lab' : '🖨️ Klipper';
-      const addressInfo = printer.ip;
+  // Карточки не пересоздаются: переставляем и добавляем только то, что изменилось
+  container.querySelector('.no-printers')?.remove();
+  const shown = new Set(printers.map((printer) => String(printer.id)));
+  for (const [id, card] of printerCards) {
+    if (shown.has(id)) continue;
+    card.root.remove();
+    printerCards.delete(id);
+  }
 
-      // Убираем замок с карточки принтера - переносим в редактирование
-      const authIndicator = '';
+  let next = container.firstElementChild;
+  for (const printer of printers) {
+    ensurePrinterType(printer);
+    const id = String(printer.id);
+    if (!printerCards.has(id)) printerCards.set(id, createPrinterCard(id));
+    const { root } = printerCards.get(id);
+    updatePrinterDisplay(printer);
 
-      // ПРИНУДИТЕЛЬНО очищаем все флаги авторизации для всех принтеров
-      // чтобы замки точно не показывались на карточках
-      printer.requiresAuth = false;
-      printer.hasConnectedWithoutAuth = false;
-
-      // Отладочная информация удалена - замки больше не показываются на карточках
-
-      // ПРИНУДИТЕЛЬНО сбрасываем флаг для offline принтеров
-      if (printer.status === 'offline') {
-        printer.requiresAuth = false;
-        // НЕ очищаем данные авторизации - они нужны для диагностики!
-      }
-
-      // ДОПОЛНИТЕЛЬНО: сбрасываем флаг если принтер не подключен
-      if (!printer.connectionType || printer.connectionType === null) {
-        printer.requiresAuth = false;
-      }
-
-      // ЕЩЕ ОДИН ПРОВЕРКА: сбрасываем флаг если нет последнего обновления
-      if (!printer.lastUpdate || Date.now() - new Date(printer.lastUpdate).getTime() > 60000) {
-        printer.requiresAuth = false;
-      }
-
-      // НОВОЕ: Если принтер работает (status=ready), значит он работает без авторизации
-      // Сбрасываем флаг для всех работающих принтеров
-      if (printer.status === 'ready') {
-        printer.requiresAuth = false;
-        printer.hasConnectedWithoutAuth = true;
-      }
-
-      return `
-        <div class="printer-card ${printer.status}" data-printer-id="${printer.id}" onclick="openPrinterWebInterface('${printer.id}')">
-            <div class="printer-main">
-                <div class="printer-name">${printer.name} <small style="opacity: 0.7;">${printerTypeLabel}${authIndicator}</small></div>
-                <div class="info-item">
-                    <span>${t('address')}</span>
-                    <span class="ip-address-large">${addressInfo}</span>
-                </div>
-                <div class="info-item">
-                    <span>${t('state')}</span>
-                    <span class="state-text">${getStateText(printer)}</span>
-                </div>
-                <div class="info-item">
-                    <span>${t('file')}</span>
-                    <span class="file-text">${getFileName(printer)}</span>
-                </div>
-                <div class="info-item">
-                    <span>${t('temperatures')}</span>
-                    <span class="temp-text">${getTemperatures(printer)}</span>
-                </div>
-                ${
-                  printer.lastUpdate
-                    ? `
-                <div class="info-item">
-                    <span>${t('updated')}</span>
-                    <span class="updated-text">${formatTime(printer.lastUpdate)}</span>
-                </div>
-                `
-                    : ''
-                }
-            </div>
-            <div class="printer-side">
-                <div class="printer-status status-${printer.status}">
-                    ${getStatusText(printer.status)} ${printer.connectionType ? `(${printer.connectionType})` : ''}
-                </div>
-                <div class="progress-text-large ${getProgress(printer) === '100%' ? 'progress-100-animation' : ''}">
-                    ${getProgress(printer)}
-                </div>
-            </div>
-        </div>
-        `;
-    })
-    .join('');
+    // Одна карточка уехала вниз: убираем её с дороги, а не двигаем все остальные
+    if (next && next !== root && next.nextElementSibling === root) {
+      container.append(next);
+      next = root;
+    }
+    if (next === root) next = root.nextElementSibling;
+    else container.insertBefore(root, next);
+  }
 
   updatePrintersCounter();
+}
 
-  // Обновить статус питания для принтеров с подключенными розетками
-  printers.forEach((printer) => {
-    if (printer.tuyaDeviceId || printer.haEntityId) {
-      updatePrinterPowerStatus(printer.id);
-    }
-  });
+const printerCards = new Map(); // id принтера → { root, поля карточки, values: что показано }
+
+/** Карточка с подписями на текущем языке; значения заполняет updatePrinterDisplay. */
+function createPrinterCard(id) {
+  const root = document.createElement('div');
+  root.className = 'printer-card offline';
+  root.dataset.printerId = id;
+  root.onclick = () => openPrinterWebInterface(printers.find((p) => String(p.id) === id)?.id);
+  root.innerHTML = `
+    <div class="printer-main">
+      <div class="printer-name"><span class="name-text"></span> <small style="opacity: 0.7"></small></div>
+      <div class="info-item"><span>${t('address')}</span><span class="ip-address-large"></span></div>
+      <div class="info-item"><span>${t('state')}</span><span class="state-text"></span></div>
+      <div class="info-item"><span>${t('file')}</span><span class="file-text"></span></div>
+      <div class="info-item"><span>${t('temperatures')}</span><span class="temp-text"></span></div>
+      <div class="info-item" hidden><span>${t('updated')}</span><span class="updated-text"></span></div>
+    </div>
+    <div class="printer-side">
+      <div class="printer-status"></div>
+      <div class="progress-text-large"></div>
+    </div>`;
+  const find = (selector) => root.querySelector(selector);
+  return {
+    root,
+    name: find('.name-text'),
+    type: find('small'),
+    ip: find('.ip-address-large'),
+    state: find('.state-text'),
+    file: find('.file-text'),
+    temp: find('.temp-text'),
+    updated: find('.updated-text'),
+    status: find('.printer-status'),
+    progress: find('.progress-text-large'),
+    values: {},
+  };
+}
+
+/** Подписи карточек — на прежнем языке: создаём карточки заново. */
+function resetPrinterCards() {
+  for (const { root } of printerCards.values()) root.remove();
+  printerCards.clear();
 }
 
 // 5.4. Analytics UI
@@ -3904,20 +3915,12 @@ function computeAnalytics(periodKey, printerId, customRange) {
     );
   }
 
-  const filtered = analytics.events.filter((e) => {
-    const eventPrinterIdStr = String(e.printerId);
-    const timeMatch = e.ts >= since && e.ts <= until;
-    const printerMatch = printerIdStr === 'all' || eventPrinterIdStr === printerIdStr;
-
-    // Debug: log comparison for first 5 events
-    if (analytics.events.indexOf(e) < 5) {
-      console.log(
-        `Event ${analytics.events.indexOf(e)}: printerId="${e.printerId}" (type: ${typeof e.printerId}), comparing with "${printerIdStr}" -> match: ${printerMatch}`,
-      );
-    }
-
-    return timeMatch && printerMatch;
-  });
+  const filtered = analytics.events.filter(
+    (e) =>
+      e.ts >= since &&
+      e.ts <= until &&
+      (printerIdStr === 'all' || String(e.printerId) === printerIdStr),
+  );
 
   console.log(
     `computeAnalytics: filtering by printerId="${printerIdStr}", found ${filtered.length} events out of ${analytics.events.length}`,
@@ -4131,145 +4134,49 @@ function computeAnalytics(periodKey, printerId, customRange) {
 }
 
 function aggregateDailyEnergy(periodKey, printerId, customRange, withRaw) {
-  // Build daily buckets
   const { since, until } = getAnalyticsRange(periodKey, customRange);
-  const dayMs = 24 * 60 * 60 * 1000;
-  const buckets = {};
-  const push = (ts, printing) => {
-    const day = getLocalDateString(ts); // Fixed: use local time instead of UTC
-    if (!buckets[day]) buckets[day] = { printMs: 0, idleMs: 0 };
-    if (printing) buckets[day].printMs += 60000;
-    else buckets[day].idleMs += 60000;
+  const days = {}; // день → { kwh, printMs, idleMs }
+  const add = (from, to, field, wattage) => {
+    while (from < to) {
+      const end = Math.min(to, new Date(from).setHours(24, 0, 0, 0)); // до местной полуночи
+      const day = getLocalDateString(from);
+      days[day] ??= { kwh: 0, printMs: 0, idleMs: 0 };
+      days[day][field] += end - from;
+      days[day].kwh += (wattage * (end - from)) / (1000 * 60 * 60 * 1000);
+      from = end;
+    }
   };
 
-  // Ensure printerId is string for consistent comparison
-  const printerIdStr = String(printerId);
-  const events = analytics.events
-    .filter((e) => {
-      const eventPrinterIdStr = String(e.printerId);
-      return (
-        e.ts >= since &&
-        e.ts <= until &&
-        (printerIdStr === 'all' || eventPrinterIdStr === printerIdStr)
-      );
-    })
-    .sort((a, b) => a.ts - b.ts);
-
-  if (printerIdStr === 'all') {
-    // For "all" - track each printer separately
-    const bucketsByPrinter = {}; // { printerId: { day: { printMs, idleMs } } }
-
-    // Group events by printer
-    const eventsByPrinter = {};
-    events.forEach((e) => {
-      const pid = String(e.printerId);
-      if (!eventsByPrinter[pid]) eventsByPrinter[pid] = [];
-      eventsByPrinter[pid].push(e);
+  for (const [id, events] of groupAnalyticsEvents(printerId, since, until)) {
+    const printing = getPrinterWattage(id, true);
+    const idle = getPrinterWattage(id, false);
+    // До первого события состояние неизвестно; принтер без связи не считаем
+    events.forEach((e, i) => {
+      if (e.to === 'offline') return;
+      const to = events[i + 1]?.ts ?? until;
+      if (e.to === 'printing') add(e.ts, to, 'printMs', printing);
+      else add(e.ts, to, 'idleMs', idle);
     });
-
-    // Process each printer separately
-    Object.keys(eventsByPrinter).forEach((pid) => {
-      const printerEvents = eventsByPrinter[pid];
-
-      // Fixed: Start from first event to avoid counting unknown state as idle
-      // If printer was offline before period start, we shouldn't count that as idle time
-      if (printerEvents.length === 0) return; // No events for this printer
-
-      let state = printerEvents[0].to; // Start with first known state
-      let cursor = Math.max(since, printerEvents[0].ts); // Start from first event or period start
-      let idx = 1; // Already processed first event
-
-      while (cursor <= until) {
-        while (idx < printerEvents.length && printerEvents[idx].ts <= cursor) {
-          state = printerEvents[idx].to;
-          idx++;
-        }
-
-        const day = getLocalDateString(cursor); // Fixed: use local time instead of UTC
-        if (!bucketsByPrinter[pid]) bucketsByPrinter[pid] = {};
-        if (!bucketsByPrinter[pid][day]) bucketsByPrinter[pid][day] = { printMs: 0, idleMs: 0 };
-
-        // Не учитываем offline в статистике энергопотребления
-        if (state === 'printing') {
-          bucketsByPrinter[pid][day].printMs += 60000;
-        } else if (state !== 'offline') {
-          // idle, paused, ready, complete и т.д. - считаем как idle, но НЕ offline
-          bucketsByPrinter[pid][day].idleMs += 60000;
-        }
-
-        cursor += 60000;
-      }
-    });
-
-    // Sum energy across all printers by day
-    const combinedBuckets = {};
-    Object.keys(bucketsByPrinter).forEach((pid) => {
-      const wPrint = getPrinterWattage(pid, true);
-      const wIdle = getPrinterWattage(pid, false);
-
-      Object.keys(bucketsByPrinter[pid]).forEach((day) => {
-        if (!combinedBuckets[day]) {
-          combinedBuckets[day] = { kwh: 0, printMs: 0, idleMs: 0 };
-        }
-
-        const dayData = bucketsByPrinter[pid][day];
-        const kwh = (wPrint * dayData.printMs + wIdle * dayData.idleMs) / (1000 * 60 * 60 * 1000);
-
-        combinedBuckets[day].kwh += kwh;
-        combinedBuckets[day].printMs += dayData.printMs;
-        combinedBuckets[day].idleMs += dayData.idleMs;
-      });
-    });
-
-    const data = Object.keys(combinedBuckets)
-      .sort()
-      .map((day) => {
-        return withRaw
-          ? {
-              day,
-              kwh: combinedBuckets[day].kwh,
-              printMs: combinedBuckets[day].printMs,
-              idleMs: combinedBuckets[day].idleMs,
-            }
-          : { day, kwh: combinedBuckets[day].kwh };
-      });
-    return data;
-  } else {
-    // Single printer - fixed logic
-    // Fixed: Start from first event to avoid counting unknown state as idle
-    if (events.length === 0) {
-      return []; // No events - no data
-    }
-
-    let state = events[0].to; // Start with first known state
-    let cursor = Math.max(since, events[0].ts); // Start from first event or period start
-    let idx = 1; // Already processed first event
-
-    while (cursor <= until) {
-      while (idx < events.length && events[idx].ts <= cursor) {
-        state = events[idx].to;
-        idx++;
-      }
-      // Не учитываем offline время в энергопотреблении
-      if (state !== 'offline') {
-        push(cursor, state === 'printing');
-      }
-      cursor += 60000;
-    }
-
-    const data = Object.keys(buckets)
-      .sort()
-      .map((day) => {
-        const wPrint = getPrinterWattage(printerIdStr, true);
-        const wIdle = getPrinterWattage(printerIdStr, false);
-        const kwh =
-          (wPrint * buckets[day].printMs + wIdle * buckets[day].idleMs) / (1000 * 60 * 60 * 1000);
-        return withRaw
-          ? { day, kwh, printMs: buckets[day].printMs, idleMs: buckets[day].idleMs }
-          : { day, kwh };
-      });
-    return data;
   }
+
+  return Object.keys(days)
+    .sort()
+    .map((day) => (withRaw ? { day, ...days[day] } : { day, kwh: days[day].kwh }));
+}
+
+/** События за период по принтерам: Map id → события по времени; printerId 'all' — все принтеры. */
+function groupAnalyticsEvents(printerId, since, until) {
+  const selected = String(printerId);
+  const groups = new Map();
+  for (const e of analytics.events) {
+    if (e.ts < since || e.ts > until) continue;
+    const id = String(e.printerId);
+    if (selected !== 'all' && id !== selected) continue;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(e);
+  }
+  for (const events of groups.values()) events.sort((a, b) => a.ts - b.ts);
+  return groups;
 }
 
 // Helper function to destroy chart instance if exists
@@ -4633,51 +4540,43 @@ function formatDuration(ms) {
 }
 
 function updatePrinterDisplay(printer) {
-  const printerElement = document.querySelector(`.printer-card[data-printer-id="${printer.id}"]`);
-  if (!printerElement) return;
+  const card = printerCards.get(String(printer.id));
+  if (!card) return;
 
-  // ПРИНУДИТЕЛЬНО сбрасываем флаг авторизации для offline принтеров
-  if (printer.type === 'klipper') {
-    if (printer.status === 'offline') {
-      printer.requiresAuth = false;
-    }
-    if (!printer.connectionType) {
-      printer.requiresAuth = false;
-    }
-    if (!printer.lastUpdate || Date.now() - new Date(printer.lastUpdate).getTime() > 60000) {
-      printer.requiresAuth = false;
-    }
-  }
+  const status = printer.status || 'offline';
+  const connection = printer.connectionType ? ` (${printer.connectionType})` : '';
+  const progress = getProgress(printer);
+  const { values } = card;
+  // Меняем только то, что отличается от показанного
+  const show = (field, value, apply) => {
+    if (values[field] === value) return;
+    values[field] = value;
+    if (apply) apply(value);
+    else card[field].textContent = value;
+  };
 
-  const statusElement = printerElement.querySelector('.printer-status');
-  const stateElement = printerElement.querySelector('.state-text');
-  const progressElement = printerElement.querySelector('.progress-text-large');
-  const fileElement = printerElement.querySelector('.file-text');
-  const tempElement = printerElement.querySelector('.temp-text');
-  const updatedElement = printerElement.querySelector('.updated-text');
-  const ipElement = printerElement.querySelector('.ip-address-large');
-
-  if (statusElement) {
-    statusElement.className = `printer-status status-${printer.status}`;
-    statusElement.textContent = `${getStatusText(printer.status)} ${printer.connectionType ? `(${printer.connectionType})` : ''}`;
-  }
-  if (stateElement) stateElement.textContent = getStateText(printer);
-  if (progressElement) {
-    progressElement.textContent = getProgress(printer);
-    progressElement.classList.toggle('progress-100-animation', getProgress(printer) === '100%');
-  }
-  if (fileElement) fileElement.textContent = getFileName(printer);
-  if (tempElement) tempElement.innerHTML = getTemperatures(printer); // Используем innerHTML для поддержки HTML-форматирования
-  if (updatedElement && printer.lastUpdate) {
-    updatedElement.textContent = formatTime(printer.lastUpdate);
-  }
-  if (ipElement) {
-    ipElement.textContent = printer.ip;
-  }
-
+  show('name', printer.name);
+  show('type', printer.type === 'bambu' ? '🎋 Bambu Lab' : '🖨️ Klipper');
+  show('ip', printer.ip);
+  show('state', getStateText(printer));
+  show('file', getFileName(printer));
+  show('temp', getTemperatures(printer), (html) => {
+    card.temp.innerHTML = html;
+  });
+  show('updated', printer.lastUpdate ? formatTime(printer.lastUpdate) : '', (time) => {
+    card.updated.textContent = time;
+    card.updated.parentElement.hidden = !time;
+  });
+  show('status', getStatusText(printer.status) + connection);
+  show('progress', progress, () => {
+    card.progress.textContent = progress;
+    card.progress.classList.toggle('progress-100-animation', progress === '100%');
+  });
   // Цвет карточки, метки и процента задаёт класс состояния
-  printerElement.classList.remove('printing', 'ready', 'complete', 'paused', 'error', 'offline');
-  printerElement.classList.add(printer.status || 'offline');
+  show('class', status, () => {
+    card.root.className = `printer-card ${status}`;
+    card.status.className = `printer-status status-${status}`;
+  });
 }
 
 function getStatusText(status) {
@@ -4999,6 +4898,19 @@ function generateId() {
   return Date.now().toString(36) + Math.random().toString(36).substr(2);
 }
 
+const EVENT_LOG_LIMIT = 3000; // строк
+let eventLogScroll = null;
+
+/** Прокручивает журнал вниз — один раз на пачку сообщений и только когда он виден. */
+function scrollEventLog() {
+  if (document.getElementById('eventLogSection').hidden) return;
+  eventLogScroll ??= requestAnimationFrame(() => {
+    eventLogScroll = null;
+    const consoleElement = document.getElementById('messageConsole');
+    consoleElement.scrollTop = consoleElement.scrollHeight;
+  });
+}
+
 function addConsoleMessage(message, type = 'info') {
   const consoleElement = document.getElementById('messageConsole');
   if (!consoleElement) return;
@@ -5008,7 +4920,8 @@ function addConsoleMessage(message, type = 'info') {
   messageElement.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
 
   consoleElement.appendChild(messageElement);
-  consoleElement.scrollTop = consoleElement.scrollHeight;
+  if (consoleElement.childElementCount > EVENT_LOG_LIMIT) consoleElement.firstElementChild.remove();
+  scrollEventLog();
 }
 
 function clearConsole() {
@@ -5166,10 +5079,11 @@ async function exportAnalytics() {
 async function testAllConnections() {
   addConsoleMessage(t('testing_all'), 'info');
 
-  for (const printer of printers) {
-    await testPrinterConnection(printer, true);
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
+  await Promise.all(
+    printers.map((printer) =>
+      queuePrinterTask(printer, 'test', (item) => testPrinterConnection(item, true)),
+    ),
+  );
 
   addConsoleMessage(t('testing_complete'), 'info');
 }
@@ -5404,7 +5318,7 @@ function startPeriodicUpdates() {
               // Обновляем отображение карточки
               updatePrinterDisplay(printer);
               debouncedSortPrinters();
-              updatePrintersDisplay();
+              debouncedUpdatePrintersCounter();
 
               // Отправляем данные в web-сервер в правильном формате
               if (window.electronAPI && window.electronAPI.updatePrinterData) {
@@ -5438,7 +5352,7 @@ function startPeriodicUpdates() {
         }
       } else if (printer.status === 'offline' || printer.connectionType === 'HTTP') {
         // Klipper printers use HTTP polling
-        updatePrinterData(printer);
+        queuePrinterTask(printer, 'poll', updatePrinterData);
       }
     }
   }, currentPollingInterval);
@@ -5448,27 +5362,29 @@ function startPeriodicUpdates() {
       if (printer.status === 'offline') {
         const dueAt = nextRetryAt[printer.id] || 0;
         if (Date.now() >= dueAt) {
-          testPrinterConnection(printer);
+          queuePrinterTask(printer, 'poll', testPrinterConnection);
         }
       }
     });
   }, CONFIG.RETRY_INTERVAL);
 }
 
-// Debounced версия sortPrinters для избежания множественных вызовов
+// Ответы сотен принтеров идут непрерывно: сортировка и счётчики — один раз на пачку ответов.
+// Таймер не перезапускается, иначе при постоянном потоке он не сработал бы никогда
+const getRefreshDelay = () => Math.min(1000, 100 + printers.length);
+
 function debouncedSortPrinters() {
-  if (sortDebounceTimer) clearTimeout(sortDebounceTimer);
-  sortDebounceTimer = setTimeout(() => {
+  sortDebounceTimer ??= setTimeout(() => {
+    sortDebounceTimer = null;
     sortPrinters();
-  }, 100);
+  }, getRefreshDelay());
 }
 
-// Debounced версия updatePrintersCounter для избежания множественных вызовов
 function debouncedUpdatePrintersCounter() {
-  if (counterDebounceTimer) clearTimeout(counterDebounceTimer);
-  counterDebounceTimer = setTimeout(() => {
+  counterDebounceTimer ??= setTimeout(() => {
+    counterDebounceTimer = null;
     updatePrintersCounter();
-  }, 100);
+  }, getRefreshDelay());
 }
 
 // ============================================================================

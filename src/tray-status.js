@@ -5,7 +5,7 @@
  * Порядок: ошибка → пауза → печать завершена (надо снять деталь) →
  * печатает (сначала тот, кто закончит раньше) → свободен → не в сети.
  */
-/* global printers, t, updateInfo, klipperFetch */
+/* global printers, t, updateInfo, klipperFetch, queuePrinterTask */
 
 const TRAY_REFRESH_MS = 2000;
 const TRAY_TOOLTIP_LIMIT = 127; // ограничение Windows
@@ -23,16 +23,19 @@ const SLICER_ESTIMATE_TTL = 10 * 60 * 1000; // файл могли замени�
 const SLICER_ESTIMATE_RETRY = 60 * 1000;
 const slicerEstimates = new WeakMap(); // принтер → { filename, seconds, expires }
 
+function needsSlicerEstimate(printer) {
+  const filename = printer.data?.print_stats?.filename;
+  if (printer.type === 'bambu' || !filename) return false;
+  if (printer.status !== 'printing' && printer.status !== 'paused') return false;
+  const saved = slicerEstimates.get(printer);
+  return saved?.filename !== filename || Date.now() >= saved.expires;
+}
+
 /** Запрашивает у Moonraker время печати, рассчитанное слайсером для текущего файла. */
 async function loadSlicerEstimate(printer) {
-  const filename = printer.data?.print_stats?.filename;
-  if (printer.type === 'bambu' || !filename) return;
-  if (printer.status !== 'printing' && printer.status !== 'paused') return;
-
+  if (!needsSlicerEstimate(printer)) return;
+  const { filename } = printer.data.print_stats;
   const saved = slicerEstimates.get(printer);
-  if (saved?.filename === filename && Date.now() < saved.expires) return;
-
-  // Запись до ответа не даёт отправить второй такой же запрос
   const estimate = {
     filename,
     seconds: saved?.filename === filename ? saved.seconds : null,
@@ -122,7 +125,8 @@ function getTrayTooltip(states, hasUpdate = false) {
   const header = hasUpdate ? [t('tray_update')] : [];
   if (!states.length) return [...header, t('tray_empty')].join('\n');
 
-  const lines = states.map((s) => {
+  // Больше строк в подсказку не поместится
+  const lines = states.slice(0, 20).map((s) => {
     const name = s.name.length > 24 ? `${s.name.slice(0, 23)}…` : s.name;
     let line = `${name}: ${t(`tray_${s.status}`)}`;
     if (s.percent !== null) line += ` ${s.percent}%`;
@@ -136,7 +140,7 @@ function getTrayTooltip(states, hasUpdate = false) {
 
   // Не поместились все принтеры — показываем первые и число остальных
   for (let count = lines.length; count > 0; count--) {
-    const rest = lines.length - count;
+    const rest = states.length - count;
     const shown = [...header, ...lines.slice(0, count)];
     if (rest) shown.push(`… ${t('tray_more')} ${rest}`);
     const tooltip = shown.join('\n');
@@ -198,7 +202,9 @@ let trayIconSize = 16;
 let lastTrayKey = '';
 
 async function refreshTray() {
-  printers.forEach(loadSlicerEstimate);
+  printers.filter(needsSlicerEstimate).forEach((printer) => {
+    queuePrinterTask(printer, 'estimate', loadSlicerEstimate);
+  });
   const states = getTrayStates(printers);
   const tooltip = getTrayTooltip(states, Boolean(updateInfo?.hasUpdate));
   const first = states[0] || { status: 'offline', percent: null };

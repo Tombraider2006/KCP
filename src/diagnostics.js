@@ -155,7 +155,14 @@ class DiagnosticsReporter {
     );
   }
 
+  /** Записывает не чаще раза в 10 секунд: вызывается на каждый ответ каждого принтера. */
   saveData() {
+    this.saveTimer ??= setTimeout(() => this.flush(), 10000);
+  }
+
+  flush() {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = null;
     const store = this.getStore();
     store.data = this.data;
     this.saveStore(store);

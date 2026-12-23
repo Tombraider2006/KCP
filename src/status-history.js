@@ -2,7 +2,7 @@
  * История статусов: запись смен состояния и график в окне «История».
  * Программа видит статусы, только пока запущена; время без неё остаётся на графике пустым.
  */
-/* global printers, t, currentLang, analytics, getAnalyticsRange, getCustomRangeIfAny */
+/* global printers, t, currentLang, analytics, getAnalyticsRange, getCustomRangeIfAny, appendInParts */
 
 const HISTORY_DAYS = 90;
 const HISTORY_TICK = 30 * 1000;
@@ -32,19 +32,38 @@ function getHistoryStatus(status) {
   return HISTORY_STATUSES.includes(status) ? status : 'offline';
 }
 
-function saveStatusHistory() {
-  const oldest = Date.now() - HISTORY_DAYS * 24 * 60 * HISTORY_MINUTE;
-  statusHistory = statusHistory.filter((item) => item.ts >= oldest);
-  window.electronAPI.storeSet('statusHistory', statusHistory).catch((error) => {
-    console.error('[History] Could not save:', error);
+const eventLogQueue = {}; // журнал → записи, ещё не отправленные на диск
+
+/** Дописывает запись в журнал; записи за секунду уходят одной пачкой. */
+function queueEventLog(name, record) {
+  if (!eventLogQueue[name]) {
+    eventLogQueue[name] = [];
+    setTimeout(() => flushEventLog(name), 1000);
+  }
+  eventLogQueue[name].push(record);
+}
+
+function flushEventLog(name) {
+  const records = eventLogQueue[name];
+  delete eventLogQueue[name];
+  if (!records?.length) return;
+  window.electronAPI.appendEventLog(name, records).catch((error) => {
+    console.error(`[${name}] Could not save:`, error);
   });
+}
+
+window.addEventListener('pagehide', () => Object.keys(eventLogQueue).forEach(flushEventLog));
+
+function addHistoryRecord(record) {
+  statusHistory.push(record);
+  queueEventLog('statusHistory', record);
 }
 
 /** Отмечает, что после момента ts программа за принтерами не следила. */
 function closeHistoryAt(ts) {
   const last = new Map(statusHistory.map((item) => [item.printerId, item.status]));
   for (const [printerId, status] of last) {
-    if (status !== null) statusHistory.push({ printerId, ts, status: null });
+    if (status !== null) addHistoryRecord({ printerId, ts, status: null });
   }
   historySession.clear();
 }
@@ -54,13 +73,13 @@ function recordPrinterStatus(printer) {
   const printerId = String(printer.id);
   const status = getHistoryStatus(printer.status);
   if (historySession.get(printerId) === status) return;
-  // Сразу после запуска «не в сети» — это ещё не ответивший принтер
-  const starting = Date.now() - historyStartedAt < 15000;
+  // Сразу после запуска «не в сети» — это ещё не ответивший принтер;
+  // когда принтеров сотни, до последних очередь доходит не сразу
+  const starting = Date.now() - historyStartedAt < (printer.lastUpdate ? 15000 : 120000);
   if (starting && status === 'offline' && !historySession.has(printerId)) return;
 
   historySession.set(printerId, status);
-  statusHistory.push({ printerId, ts: Date.now(), status });
-  saveStatusHistory();
+  addHistoryRecord({ printerId, ts: Date.now(), status });
 }
 
 function tickStatusHistory() {
@@ -73,8 +92,10 @@ function tickStatusHistory() {
 }
 
 async function startStatusHistory() {
-  const saved = await window.electronAPI.storeGet('statusHistory', []);
-  statusHistory = Array.isArray(saved) ? saved : [];
+  const saved = await window.electronAPI.readEventLog('statusHistory');
+  const oldest = Date.now() - HISTORY_DAYS * 24 * 60 * HISTORY_MINUTE;
+  statusHistory = saved.filter((item) => item.ts >= oldest);
+  if (statusHistory.length < saved.length) rewriteStatusHistory();
   const lastTick = Number(localStorage.getItem('statusHistoryLastTick'));
   const lastRecord = Math.max(0, ...statusHistory.slice(-1).map((item) => item.ts));
   closeHistoryAt(Math.max(lastTick, lastRecord));
@@ -83,23 +104,42 @@ async function startStatusHistory() {
   setInterval(tickStatusHistory, HISTORY_TICK);
 }
 
+function rewriteStatusHistory() {
+  delete eventLogQueue.statusHistory; // эти записи уже есть в statusHistory
+  window.electronAPI.rewriteEventLog('statusHistory', statusHistory);
+}
+
 /** Удаляет историю; keep решает, какие принтеры оставить. */
 function clearStatusHistory(keep = () => false) {
   statusHistory = statusHistory.filter((item) => keep(item.printerId));
   for (const printerId of historySession.keys()) {
     if (!keep(printerId)) historySession.delete(printerId);
   }
-  saveStatusHistory();
+  rewriteStatusHistory();
+}
+
+/** Записи истории и события аналитики, разложенные по принтерам. */
+function groupHistory() {
+  const group = (items) => {
+    const groups = new Map();
+    for (const item of items) {
+      const id = String(item.printerId);
+      if (!groups.has(id)) groups.set(id, []);
+      groups.get(id).push(item);
+    }
+    return groups;
+  };
+  return { own: group(statusHistory), old: group(analytics.events) };
 }
 
 /** Отрезки { from, to, status } одного принтера за период. */
-function getHistorySegments(printerId, since, until) {
-  const own = statusHistory.filter((item) => item.printerId === printerId);
+function getHistorySegments(printerId, since, until, groups = groupHistory()) {
+  const own = groups.own.get(printerId) ?? [];
   const recordedFrom = own[0]?.ts ?? Infinity;
   // До появления этой истории смены статусов записывала аналитика. Статус между ними
   // известен, только если следующая запись начинается с того же состояния
-  const old = analytics.events
-    .filter((e) => String(e.printerId) === printerId && e.ts < recordedFrom)
+  const old = (groups.old.get(printerId) ?? [])
+    .filter((e) => e.ts < recordedFrom)
     .sort((a, b) => a.ts - b.ts);
   const points = old.map((e, i) => ({
     ts: e.ts,
@@ -172,9 +212,10 @@ function renderStatusHistory() {
     document.getElementById('historyPeriod').value,
     getCustomRangeIfAny('history'),
   );
+  const groups = groupHistory();
   const rows = printers
     .filter((p) => printerId === 'all' || String(p.id) === printerId)
-    .map((p) => ({ name: p.name, segments: getHistorySegments(String(p.id), since, until) }))
+    .map((p) => ({ name: p.name, segments: getHistorySegments(String(p.id), since, until, groups) }))
     .filter((row) => row.segments.length);
   const card = document.getElementById('historyContent');
   card.replaceChildren();
@@ -206,9 +247,10 @@ function renderStatusHistory() {
   const tooltip = element('history-tooltip', card);
   tooltip.hidden = true;
 
-  for (const { name, segments } of rows) {
-    element('history-name', chart, `🖨️ ${name}`);
-    const row = element('history-row', chart);
+  const rowsBox = element('history-rows', chart);
+  appendInParts(rowsBox, rows, ({ name, segments }) => {
+    element('history-name', rowsBox, `🖨️ ${name}`);
+    const row = element('history-row', rowsBox);
     const axis = element('history-axis', row);
     [...HISTORY_STATUSES].reverse().forEach((status) => {
       element(`history-level history-${status}`, axis, t(`history_${status}`));
@@ -241,12 +283,12 @@ function renderStatusHistory() {
     for (const { from, to, status } of segments) {
       totals[status] = (totals[status] || 0) + to - from;
     }
-    const legend = element('history-totals', chart);
+    const legend = element('history-totals', rowsBox);
     for (const status of HISTORY_STATUSES.filter((s) => totals[s])) {
       const text = `${t(`history_${status}`)}: ${formatHistoryDuration(totals[status])}`;
       element(`history-total history-${status}`, legend, text);
     }
-  }
+  });
 
   const times = element('history-times', chart);
   for (let i = 0; i <= cells; i++) {
