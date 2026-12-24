@@ -413,8 +413,6 @@ function setLanguage(code) {
   }
 }
 
-ipcMain.handle('get-languages-folder', () => getLanguagesDir());
-
 // Окно с сообщением или вопросом; возвращает номер нажатой кнопки
 ipcMain.handle('show-message', async (event, { type, message, detail, buttons }) => {
   const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {

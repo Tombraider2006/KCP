@@ -12,7 +12,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onShowBambuHelpModal: (callback) => ipcRenderer.on('show-bambu-help-modal', callback),
   onCheckUpdatesMenu: (callback) => ipcRenderer.on('check-updates-menu', callback),
   onShowLocalizationModal: (callback) => ipcRenderer.on('show-localization-modal', callback),
-  getLanguagesFolder: () => ipcRenderer.invoke('get-languages-folder'),
   openLanguagesFolder: () => ipcRenderer.invoke('open-languages-folder'),
   onShowAboutModal: (callback) => ipcRenderer.on('show-about-modal', callback),
   onPrinterTabAction: (callback) =>

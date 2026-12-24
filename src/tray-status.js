@@ -9,6 +9,7 @@
 
 const TRAY_REFRESH_MS = 2000;
 const TRAY_TOOLTIP_LIMIT = 127; // ограничение Windows
+const TRAY_TOOLTIP_PRINTERS = 5; // в подсказке только первые по порядку
 const TRAY_STATUSES = ['error', 'paused', 'complete', 'printing', 'ready', 'offline'];
 const TRAY_COLORS = {
   error: '#dc3545',
@@ -125,8 +126,7 @@ function getTrayTooltip(states, hasUpdate = false) {
   const header = hasUpdate ? [t('tray_update')] : [];
   if (!states.length) return [...header, t('tray_empty')].join('\n');
 
-  // Больше строк в подсказку не поместится
-  const lines = states.slice(0, 20).map((s) => {
+  const lines = states.slice(0, TRAY_TOOLTIP_PRINTERS).map((s) => {
     const name = s.name.length > 24 ? `${s.name.slice(0, 23)}…` : s.name;
     let line = `${name}: ${t(`tray_${s.status}`)}`;
     if (s.percent !== null) line += ` ${s.percent}%`;
@@ -138,12 +138,9 @@ function getTrayTooltip(states, hasUpdate = false) {
     return line;
   });
 
-  // Не поместились все принтеры — показываем первые и число остальных
+  // С длинными названиями пять строк могут не поместиться — тогда меньше
   for (let count = lines.length; count > 0; count--) {
-    const rest = states.length - count;
-    const shown = [...header, ...lines.slice(0, count)];
-    if (rest) shown.push(`… ${t('tray_more')} ${rest}`);
-    const tooltip = shown.join('\n');
+    const tooltip = [...header, ...lines.slice(0, count)].join('\n');
     if (tooltip.length <= TRAY_TOOLTIP_LIMIT) return tooltip;
   }
   return [...header, lines[0]].join('\n').slice(0, TRAY_TOOLTIP_LIMIT);

@@ -8521,9 +8521,7 @@ async function updatePrinterPowerStatus(printerId) {
 }
 
 /** Окно «Своя локализация»: где инструкция, папка с файлами и куда прислать перевод. */
-async function openLocalizationModal() {
-  document.getElementById('localizationFolder').textContent =
-    await window.electronAPI.getLanguagesFolder();
+function openLocalizationModal() {
   document.getElementById('localizationModal').style.display = 'block';
 }
 
