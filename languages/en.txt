@@ -1,0 +1,1235 @@
+# English texts of 3D Printer Control Panel.
+#
+# How to make your own translation:
+#   1. In the program: Language menu → "Your own localization…" → languages folder link.
+#   2. Copy en.txt or ru.txt under a new name, for example de.txt. If Windows does not
+#      let you save in this folder, edit the copy on your desktop and then move it into
+#      the folder. Do not change en.txt and ru.txt themselves: program updates
+#      overwrite them. Files with other names are kept.
+#   3. Put your language code and name in the two lines below and translate the text
+#      to the right of "=". Do not change anything to the left of "=".
+#   4. Restart the program: the language appears in the Language menu.
+#   Files whose names start with "_" are not read.
+#
+# Rules: one line is one text; \n is a line break; words in curly brackets
+# ({name}, {count}…) are filled in by the program and must be kept; only the tags
+# <strong>, <b>, <em>, <i>, <u>, <code>, <br> work. Lines starting with "#" are notes.
+# Missing lines are shown in English. The file encoding is UTF-8.
+
+language.code = en
+language.name = English
+
+# Statuses
+counter_printing = Printing
+counter_offline = Off or offline
+counter_ready = Idle
+counter_paused = Paused
+counter_error = Error
+ready = Ready
+printing = Printing
+error = Error
+offline = Offline
+inactive = Inactive
+paused = Paused
+complete = Complete
+
+# States
+ready_state = Ready to print
+printing_state = Printing
+paused_state = Paused
+error_state = Error
+complete_state = Print completed
+cancelled_state = Cancelled
+standby_state = Standby
+
+# Interface
+title = 🖨️ 3D Printer Control Panel
+add_printer = ➕ Add Printer
+test_all = 🔗 Test Connections
+polling_interval = Polling interval:
+printer_status = 📊 Printer Status
+event_log = 📋 Event Log
+clear_log = 🗑️ Clear
+export_log = 📥 Export
+no_printers = No printers added
+add_first_printer = Add first printer
+
+# Printer management button hints
+addManualHint = ➕ Add by IP
+scanHint = 🔍 Find in network
+importHint = 📥 Restore backup
+exportHint = 📤 Save config
+deleteAllHint = 🗑️ Remove all
+
+# Klipper authorization
+klipper_auth_title = 🔐 Klipper Authorization
+klipper_auth_desc = The printer requires authorization to connect
+klipper_auth_username = Username:
+klipper_auth_password = Password:
+klipper_auth_save_creds = Save credentials
+klipper_auth_test_connection = Test with authorization
+klipper_auth_testing = Testing authorization...
+klipper_auth_cancel = Cancel
+klipper_auth_success = Connected!
+klipper_auth_failed = Authorization failed. Check the credentials.
+klipper_auth_username_placeholder = Enter username
+klipper_auth_password_placeholder = Enter password
+
+# Klipper diagnostics
+klipper_diagnose_title = 🔧 Connection diagnostics
+
+# Klipper Authorization Help
+klipper_auth_help_title = Why is authorization needed?
+klipper_auth_help_security = Security: protects the printer from unauthorized access
+klipper_auth_help_remote = Remote access: connecting to the printer over the internet
+klipper_auth_help_moonraker = Moonraker setup: if authorization is enabled in the config
+klipper_auth_help_optional = Not always needed: many printers work without authorization
+
+# Klipper Connection Test
+klipper_connection_test = Test Connection
+klipper_connection_success = The printer connects without authorization!
+klipper_connection_auth_required = The printer requires authorization
+klipper_connection_error = Connection error
+klipper_connection_network_error = Network error: cannot connect to the printer
+
+# Klipper Alert Messages
+klipper_alert_connection_error = Connection error
+klipper_alert_network_error = Network error
+klipper_alert_auth_failed = Authorization failed
+klipper_alert_no_token = No token received
+klipper_alert_login_failed = Login failed
+klipper_alert_troubleshooting_tips = Troubleshooting tips
+klipper_alert_check_printer_online = 1. Check that the printer is on
+klipper_alert_verify_ip = 2. Check the IP address
+klipper_alert_verify_port = 3. Check the port
+klipper_alert_try_browser = 4. Try opening it in a browser
+klipper_alert_check_firewall = 5. Check the firewall settings
+klipper_alert_verify_moonraker = 6. Make sure Moonraker is running
+klipper_alert_check_port_forwarding = 7. Check port forwarding (for remote access)
+klipper_alert_check_username = 1. Check the username
+klipper_alert_check_password = 2. Check the password (special characters?)
+klipper_alert_verify_login_enabled = 3. Make sure login is enabled in Moonraker
+klipper_alert_check_moonraker_config = 5. Check the Moonraker configuration
+klipper_alert_verify_credentials = 6. Check the credentials in Moonraker
+
+# Bambu Lab errors
+bambu_missing_credentials = Access Code and Serial Number are missing. Configure the printer.
+
+# Modal windows
+add_printer_modal = ➕ Add Printer
+edit_printer_modal = ✏️ Edit Printer
+printer_name = Printer name:
+printer_type = Printer type:
+printer_ip = IP address:
+ip_address = IP Address
+klipper_moonraker = Klipper (Moonraker)
+bambu_lab = Bambu Lab
+web_interface_port_optional = Web interface port (optional)
+add = Add
+cancel = Cancel
+help = Help
+moonraker_port = Moonraker port:
+web_port = Web interface port (optional):
+access_code = Access Code:
+serial_number = Serial Number
+dev_mode_enabled = Developer Mode enabled on printer
+dev_mode_warning = ⚠️ Developer mode must be enabled in printer settings
+access_code_hint = Get from printer settings → Network → Access Code
+serial_number_hint = Find on printer label or in settings
+add_button = Add
+save_button = Save
+cancel_button = Cancel
+
+# Printer info
+address = Address:
+state = State:
+file = File:
+progress = Progress:
+temperatures = Temperatures
+updated = Updated:
+no_file = No file
+nozzle = Nozzle:
+bed = Bed:
+chamber = Chamber:
+
+# Actions
+edit = ✏️ Edit
+test = 🔄 Test
+remove = 🗑️ Remove
+
+# Messages
+panel_started = 🚀 3D Printer Control Panel started
+add_printers_hint = 📁 Add printers: Settings → Manage Printers
+testing_connection = 🔍 Testing connection to
+http_success = Successful HTTP connection
+http_failed = HTTP connection failed
+websocket_connected = WebSocket connected
+websocket_disconnected = WebSocket disconnected
+websocket_failed = Failed to setup WebSocket
+websocket_success = WebSocket successfully connected
+mqtt_failed = Failed to connect via MQTT
+mqtt_success = MQTT successfully connected
+using_http_polling = using HTTP polling
+connection_error = Connection error
+printer_added = Printer added:
+printer_updated = Printer updated
+printer_removed = Printer removed:
+web_interface_opening = Opening web interface
+web_interface_error = Web interface opening error
+testing_all = 🚀 Starting all connections test...
+testing_complete = ✅ All connections test completed
+interval_changed = 🔄 Polling interval changed to
+seconds = seconds
+fill_fields = Please fill in printer name and IP address
+printer_objects_failed = Failed to get printer objects
+printer_offline = Printer offline
+no_data = No data
+no_connection = No connection
+never = Never
+
+# Telegram Bot
+telegram_settings = 🤖 Telegram Settings
+bot_token = Bot Token:
+chat_id = Chat ID:
+enable_notifications = Enable notifications
+notify_on = Notify on:
+print_complete = Print complete
+print_start = Print start
+print_error = Print start error
+print_paused = Print paused
+printer_online = Printer online
+inefficiency_event = Inefficiency event
+inefficiency_reason_saved = Inefficiency reason saved
+inefficiency_gaps = Idle between jobs (gaps)
+inefficiency_pauses = Pauses during print
+program_start = Program start
+startup_event = 🚀 Program Start
+startup_version = Version
+startup_printers_count = Printers in system
+startup_status = Status: ready to work
+inefficiency_notification_event = ⚠️ Inefficiency
+operator_report_event = 📝 Operator Report
+inefficiency_gap = Gap (break between prints)
+inefficiency_pause = Pause (during printing)
+inefficiency_type = Type
+inefficiency_duration = Duration
+inefficiency_start = Start
+inefficiency_end = End
+inefficiency_period = Period
+inefficiency_reason = Reason
+event_print_complete = ✅ Print Complete
+event_print_error = ❌ Print Error
+event_print_paused = ⏸️ Print Paused
+event_printer_offline = 🔌 Printer Offline
+event_printer_online = 🟢 Printer Online
+event_print_start = ▶️ Print Started
+save = Save
+test_connection = Test Connection
+telegram_saved = Telegram settings saved
+enter_bot_token_chat_id = Please enter Bot Token and Chat ID
+testing_telegram = Testing Telegram connection...
+telegram_test_success = Telegram test message sent successfully!
+telegram_test_failed = Failed to send Telegram test message
+get_bot_token_from_botfather = Get this from @BotFather in Telegram
+send_start_to_bot = Send /start to your bot and check logs
+
+# Printer Management
+add_manage_printers = 🔧 Add & Manage Printers
+add_manually = Add Manually
+add_manually_hint = ➕ Add printer by IP
+start_scan = Scan Network
+scan_hint = 🔍 Find in network
+import_btn = Import
+import_hint = 📥 Restore backup
+export_btn = Export
+export_hint = 📤 Save config
+scanning_network = Scanning network...
+found_printers = Found Printers
+no_printers_found = No printers found on the network
+scan_tip = Make sure printers are powered on and connected to the same network
+scan_started = Network scan started
+scan_complete = Scan complete
+printers_found = printer(s) found
+scan_error = Scan error
+scan_no_results = 🔍 No printers found on the network
+scan_modal_opened = 🔍 Network scanner opened
+scan_already_running = ⚠️ Scan is already in progress
+scan_not_available = ❌ Network scanner is not available
+already_added = already added
+requires_credentials = requires access code & serial
+printer_info_filled = Printer information filled from scan
+close = Close
+
+# Batch add and export/import
+batch_add_selected = Add Selected
+batch_add_all = Add All
+import_error = Import error
+select_all = Select All
+deselect_all = Deselect All
+selected_count = Selected
+batch_add_success = Printers added
+no_printers_selected = No printers selected
+import_file_invalid = Invalid file format
+
+# Additional keys
+printer = Printer
+
+# Analytics
+analytics = 📈 Analytics
+period = Period:
+printer_filter = Printer:
+period_day = Day
+period_week = Week
+period_month = Month
+period_custom = Custom
+custom_from = From
+custom_to = To
+kpi_print_time = Total print time
+kpi_idle_time = Total idle time
+kpi_efficiency = Efficiency
+kpi_energy_cost = Energy cost
+tab_efficiency = Efficiency
+tab_inefficiency = Inefficiency
+tab_energy = Energy
+tab_settings = Settings
+energy_details_title = Energy details
+total_consumption = Total consumption
+energy_cost = Energy cost
+avg_daily = Average daily consumption
+cost_per_kwh = Cost per 1 kWh
+clear_analytics = Clear all analytics data
+analytics_saved = Energy cost saved
+analytics_cleared = Analytics data cleared
+export_analytics = 📥 Export Statistics
+energy_settings_title = Energy Cost Settings
+clear_data_title = 🗑️ Data Cleanup
+clear_orphaned_desc = Delete data from removed printers (recommended):
+clear_orphaned_btn = 🧹 Clear data from removed printers
+clear_printer_desc = Or delete data from specific printer:
+clear_printer_btn = Clear
+energy_cost_label = Cost per 1 kWh:
+currency_label = Currency:
+save_energy_cost = 💾 Save Cost
+
+# Currencies
+currency_rub = ₽ RUB
+currency_usd = $ USD
+currency_eur = € EUR
+currency_kzt = ₸ KZT
+currency_byn = Br BYN
+currency_kgs = с KGS
+currency_mdl = L MDL
+currency_ils = ₪ ILS
+currency_mnt = ₮ MNT
+export_analytics_hint = Export all analytics data to JSON file for diagnostics
+analytics_exported = Statistics exported
+wattage_title = Printer wattage (W)
+wattage_print = Nominal printing power (W)
+wattage_idle = Idle power (W)
+wattage_print_hint = Estimated average power while printing
+wattage_idle_hint = Average power while idle (electronics/fans)
+save_wattage = Save wattage
+no_inefficiency = No inefficiency periods
+reason = Reason
+confirm_delete_printer = Are you sure you want to delete printer
+unknown_printer = Unknown printer
+
+# New Efficiency Tab Translations
+energy_consumption_kwh = Energy Consumption (kWh)
+hours = Hours
+efficiency_overview = Efficiency Overview
+efficiency_stats = Statistics
+avg_efficiency = Average Efficiency
+best_day = Best Day
+worst_day = Worst Day
+total_days = Total Days
+efficiency_tips = Tips
+eff_tip_good = Excellent efficiency! Your printers are well utilized.
+eff_tip_medium = Good efficiency, but there's room for improvement.
+eff_tip_low = Low efficiency detected.
+eff_tip_reduce_gaps = Reduce gaps between prints
+eff_tip_batch = Consider batch printing
+eff_tip_check_ineff = Check Inefficiency tab for details
+eff_tip_schedule = Optimize print scheduling
+eff_tip_minimize = Minimize idle time
+no_data_available = No data available
+all_printers = All Printers
+
+# Bambu Lab Info Modal
+bambu_info_modal_title = 🎋 Bambu Lab
+bambu_info_message = Bambu Lab printers use mobile app <strong>Bambu Handy</strong> or <strong>Bambu Studio</strong> for control.
+bambu_info_no_web = There is no local web interface available for this printer type.
+bambu_info_help = Help
+
+# Web Server
+web_server_btn_text = Web Server
+web_server_modal_title = Web Server Settings
+web_server_port_label = Server Port:
+web_server_port_hint = Recommended: 8000-9000
+web_server_status_checking = Checking...
+web_server_status_running = ✅ Running
+web_server_status_stopped = ⭕ Stopped
+web_server_url_text = Web interface is available at:
+web_server_clients_text = Connected clients:
+web_server_what_is_it_title = What is this?
+web_server_what_is_it_text = Web server allows you to manage printers through a browser from any device on your local network. Just open the address on your computer, tablet or phone.
+web_server_feature1 = View status of all printers
+web_server_feature2 = Real-time monitoring
+web_server_feature3 = Access from any device on network
+web_server_feature4 = No installation required
+web_server_btn_start = ▶️ Start
+web_server_btn_stop = 🛑 Stop
+web_server_btn_processing = Processing...
+web_server_btn_open = Open in Browser
+web_server_btn_help = 📖 Help
+web_server_btn_close = Close
+
+# Inefficiency Comment Modal
+ineff_comment_modal_title_add = 📝 Add Comment
+ineff_comment_modal_title_edit = ✏️ Edit Comment
+ineff_comment_type_label = Type:
+ineff_comment_duration_label = Duration:
+ineff_comment_period = Period:
+ineff_comment_label = Comment / Reason:
+ineff_comment_placeholder = Enter the reason for this inefficiency period...
+ineff_comment_hint = 💡 Example: Material change, maintenance, waiting for parts, operator break, etc.
+ineff_comment_save = 💾 Save Comment
+ineff_comment_delete = 🗑️ Delete
+ineff_comment_cancel = Cancel
+ineff_status_no_comment = 📝 No Comment
+ineff_status_has_comment = ✅ Commented
+ineff_btn_add_comment = ➕ Add Comment
+ineff_btn_edit_comment = ✏️ Edit
+ineff_btn_view_comment = 👁️ View
+ineff_type_gap = Gap between prints
+ineff_type_pause = Pause during printing
+ineff_comment_saved = Comment saved
+ineff_comment_deleted = Comment deleted
+
+# Clear Analytics Modal
+clear_analytics_title = ⚠️ Clear Analytics Data
+clear_analytics_warning1 = ⚠️ Warning! This action is irreversible!
+clear_analytics_warning2 = All analytics data will be permanently deleted, including:
+clear_analytics_item1 = Print and idle time history
+clear_analytics_item2 = All status transition events
+clear_analytics_item3 = Inefficiency periods and operator reports
+clear_analytics_item4 = Energy consumption statistics
+clear_analytics_warning3 = Power settings (wattage, cost per kWh) will be preserved.
+clear_analytics_confirm = Are you sure you want to continue?
+clear_analytics_yes = Yes, Clear All Data
+clear_analytics_no = Cancel
+
+# Analytics Help
+analytics_help = ❓ Help
+analytics_help_title = Analytics Section Help
+telegram_help_title = Telegram Bot Setup Help
+bambu_help_title = Bambu Lab Printer Setup
+
+# Temperature Sensors Modal
+temp_sensors_modal_title = Advanced Temperature Settings
+temp_sensors_for_advanced = For advanced users:
+temp_sensors_description = Customize which temperature sensors to display.
+temp_sensors_auto_recommended = Leave unchecked to use automatic detection (recommended for most users).
+temp_sensors_tip = Tip:
+temp_sensors_tip_text = Select only the sensors you want to display. If you don't select any, the app will automatically detect chamber temperature by name. Most users don't need to change anything here.
+temp_sensors_save_custom = Save Custom Selection
+temp_sensors_use_auto = Use Auto Detection
+temp_sensors_chamber_hint = 🏠 Chamber temperature
+temp_sensors_mcu_hint = 🔧 Board temperature
+temp_sensors_rpi_hint = 💻 Host computer
+temp_sensors_room_hint = 🌡️ Ambient temperature
+temp_sensors_generic_hint = 📊 Temperature sensor
+
+# Power Off Confirmation
+power_off_confirm_title = Confirm Power Off
+power_off_confirm_message = Are you sure you want to turn off the printer?
+power_off_confirm_warning = ⚠️ This will cut power to the printer immediately. Make sure the print is complete or paused.
+power_off_confirm_btn = Turn Off
+
+# Update Checker
+update_available_title = New Version Available
+update_new_version = A new version of the application is available!
+update_current = Current version:
+update_latest = Latest version:
+update_recommendation = We recommend updating to get the latest features and improvements.
+update_later = Later
+update_download = Download Update
+update_not_needed = No update needed
+update_available_console = New version available
+checking_updates = Checking for updates...
+no_updates = You are running the latest version
+update_check_error = Error checking for updates
+update_up_to_date_title = You're Up to Date!
+update_no_updates_message = You are running the latest version!
+update_no_updates_text = Your application is up to date. Check back later for new features and improvements.
+
+# Smart Plugs
+smart_plugs_config = Smart Plugs Configuration
+smart_plugs_settings = Settings
+smart_plug_title = Smart Plug
+plug_type = Connection type:
+plug_not_configured = Not configured
+plug_configure_first = Configure connection first:
+plugs_connection_type = Connection Type:
+plugs_choose_type = Choose how to connect your smart plugs:
+plugs_tuya_desc = Direct connection to Tuya/Smart Life
+plugs_ha_desc = Universal solution for all brands
+plugs_easy_setup = Easy setup
+plugs_tuya_devices = Tuya devices only
+plugs_all_brands = All brands (Tuya, Yandex, etc.)
+plugs_local_control = Local control
+plugs_link_info = To link a specific smart plug to a printer, open the printer settings and select the device from the list.
+
+# Tuya
+tuya_select_device = Select Tuya device:
+tuya_not_connected = Not connected
+tuya_automation = Automation:
+tuya_auto_shutdown_complete = Auto-shutdown after print complete
+tuya_shutdown_delay = Shutdown delay (minutes):
+tuya_auto_shutdown_error = Auto-shutdown on print error
+tuya_auto_shutdown_overheat = Auto-shutdown on overheat (MCU > 70°C)
+tuya_preparation = Preparation:
+tuya_step1 = Register at
+tuya_step2 = Create Cloud Project
+tuya_step3 = Get Access ID and Access Secret
+tuya_step4 = Subscribe to Smart Home PaaS API
+tuya_step5 = Link your Smart Life account
+tuya_region = Region:
+tuya_access_id = Access ID:
+tuya_access_secret = Access Secret:
+tuya_encrypted = ⚠️ Will be stored encrypted
+tuya_secret_saved_hint = 💡 If saved, will be shown as dots (click to edit)
+tuya_test_connection = Test Connection
+tuya_devices_not_found = No smart plugs found
+
+# Home Assistant
+ha_preparation = Preparation:
+ha_step1 = Install Home Assistant
+ha_step2 = Add your smart plugs to HA
+ha_step3 = Get Long-Lived Access Token
+ha_step4 = Profile → Security → Create Token
+ha_url = Home Assistant URL:
+ha_url_hint = Usually: http://homeassistant.local:8123 or http://IP:8123
+ha_token = Long-Lived Access Token:
+ha_token_hint = Get from: Profile → Security → Long-lived access tokens
+ha_token_saved_hint = 💡 If saved, will be shown as dots (click to edit)
+ha_test_connection = Test Connection
+ha_select_device = Select entity:
+ha_not_connected = Not connected
+saving = Saving...
+settings_saved = Settings saved!
+connection_success = Connection established!
+fill_all_fields = Fill all fields
+
+# Power Control
+power_control_error = Power control error
+
+# Telegram Smart Plugs Notifications
+telegram_power_events = Smart Plug Events:
+telegram_notify_power_off = Auto power off
+telegram_notify_emergency = Emergency shutdown (overheat)
+
+# Network Scanner
+adding_printers = ⏳ Adding printers...
+scan_modal_closed = Scan modal closed
+
+# Bambu Lab Warning Modal
+bambu_warning_title = ⚠️ Important: Bambu Lab Setup
+bambu_warning_message = To use Bambu Lab printers, you need to manually enter:
+bambu_warning_step1 = 1️⃣ <strong>Access Code</strong> - get it from printer settings → Network
+bambu_warning_step2 = 2️⃣ <strong>Serial Number</strong> - find it on the printer label
+bambu_warning_step3 = 3️⃣ Click ✏️ <strong>Edit</strong> on each Bambu Lab printer
+bambu_warning_button = Got it
+
+# Delete All Button
+deleteAllBtnText = Delete All
+confirm_delete_all = Are you sure you want to delete ALL printers?
+all_printers_deleted = Deleted printers:
+mass_print_btn = Send to Print
+mass_print_title = 📤 Mass File Printing
+mass_print_select_file = Select file to print:
+mass_print_file_types = Supported formats: .gcode
+mass_print_select_printers = Select printers:
+mass_print_no_printers = No available printers (status: ready/idle)
+mass_print_ready = Ready
+mass_print_printing = Printing
+mass_print_offline = Offline
+mass_print_error = Error
+mass_print_send_btn = Send to Print
+mass_print_cancel_btn = Cancel
+mass_print_progress_title = Sending files...
+mass_print_success = Files sent successfully!
+
+# HMS Errors
+hms_errors = HMS Errors
+loading_hms = Loading HMS status...
+hms_hotend_temp_error = Hotend Temperature Error
+hms_hotend_temp_desc = Hotend temperature is too high or too low
+hms_hotend_temp_solution = Check hotend temperature sensor and wiring
+hms_bed_temp_error = Bed Temperature Error
+hms_bed_temp_desc = Bed temperature sensor malfunction
+hms_bed_temp_solution = Check bed temperature sensor and wiring
+hms_chamber_temp_error = Chamber Temperature Error
+hms_chamber_temp_desc = Chamber temperature sensor issue
+hms_chamber_temp_solution = Check chamber temperature sensor
+hms_fan_error = Fan Error
+hms_fan_desc = Fan malfunction detected
+hms_fan_solution = Check fan connections and replace if necessary
+hms_extruder_error = Extruder Error
+hms_extruder_desc = Extruder motor or gear issue
+hms_extruder_solution = Check extruder motor and gear assembly
+hms_z_axis_error = Z-axis Error
+hms_z_axis_desc = Z-axis movement issue
+hms_z_axis_solution = Check Z-axis motor and lead screw
+hms_x_axis_error = X-axis Error
+hms_x_axis_desc = X-axis movement issue
+hms_x_axis_solution = Check X-axis motor and belt tension
+hms_y_axis_error = Y-axis Error
+hms_y_axis_desc = Y-axis movement issue
+hms_y_axis_solution = Check Y-axis motor and belt tension
+hms_filament_runout = Filament Runout
+hms_filament_runout_desc = No filament detected
+hms_filament_runout_solution = Load new filament and resume print
+hms_door_open = Door Open
+hms_door_open_desc = Printer door is open
+hms_door_open_solution = Close the printer door
+hms_unknown_error = Unknown Error
+hms_unknown_desc = HMS Error Code: {code}
+hms_unknown_solution = Check printer manual or contact support
+
+# Print Speed Control
+print_speed = Print Speed
+current_speed = Normal (2)
+speed_silent = Silent
+speed_normal = Normal
+speed_sport = Sport
+speed_ludicrous = Ludicrous
+
+# Temperature Control
+temperature_control = Temperature Control
+nozzle_temperature = Nozzle Temperature (°C)
+bed_temperature = Bed Temperature (°C)
+set_temperature = Set
+
+# Fan Control
+fan_control = Fan Control
+chamber_fan = Chamber Fan (%)
+aux_fan = Aux Fan (%)
+cooling_fan = Cooling Fan (%)
+
+# Unsupported Model
+live_camera = Live Camera
+turn_led_on = Turn LED On
+turn_led_off = Turn LED Off
+save_screenshot = Save Screenshot
+loading_camera = Loading camera stream...
+camera_not_available = Camera stream is not available or printer is offline
+platform = Platform
+time = Time
+
+# File Upload
+file_upload = File Upload
+select_file = Select File
+upload_file = Upload File
+uploading_file = Uploading file...
+upload_success = File uploaded successfully
+upload_error = File upload error
+start_print = Start Print
+printing_file = Printing file...
+print_started = Print started
+supported_formats = Supported formats: .gcode, .3mf
+file_size_limit = Maximum file size: 100MB
+
+# Unsupported Model
+unsupported_model = Unsupported Model
+unsupported_model_desc = This Bambu Lab model (A1/X1 series) is not fully supported by the current library.
+unsupported_model_features = Basic monitoring is available, but advanced features like file upload, LED control, and fan management are not available.
+print_progress = Print Progress
+print_details = Print Details
+remaining_time = Remaining Time
+current_layer = Current Layer
+print_speed_label = Print Speed
+target = Target
+ambient = Ambient
+connection = Connection
+camera = Camera
+last_update = Last Update
+camera_image_not_available = Camera image not available
+
+# Status history
+history = History
+history_interval = Interval:
+history_5m = 5 minutes
+history_15m = 15 minutes
+history_30m = 30 minutes
+history_1h = 1 hour
+history_3h = 3 hours
+history_6h = 6 hours
+history_1d = 1 day
+history_empty = No data for this period. Statuses are recorded while the program is running.
+history_hint = Statuses are recorded while the program is running. Blank areas mean the program was closed.
+history_printing = printing
+history_ready = idle
+history_paused = paused
+history_error = error
+history_offline = off
+time_h = h
+time_m = min
+time_s = s
+
+# Application menu
+menu_file = File
+menu_exit = Exit
+menu_open = Open
+menu_view = View
+menu_reload = Reload
+menu_force_reload = Force Reload
+menu_reset_zoom = Actual Size
+menu_zoom_in = Zoom In
+menu_zoom_out = Zoom Out
+menu_fullscreen = Full Screen
+menu_minimize = Minimize
+menu_logs = Logs
+menu_settings = Settings
+menu_printers = Manage Printers
+menu_telegram = Telegram Connection
+menu_smart_plugs = Smart Plug Setup
+menu_close_to_tray = Close button minimizes to tray
+menu_help = Help
+menu_bambu_help = Bambu Lab Printer Setup
+menu_check_updates = Check for Updates
+menu_diagnostics = Data Diagnostics
+menu_dev_tools = Developer Tools
+menu_about = About 3D Printer Control Panel
+
+# Hot nozzle warning
+power_off_hot_nozzle = 🔥 The nozzle is still at {temp} °C. Wait until it cools to {limit} °C to avoid a clog.
+
+# About
+about_title = About
+about_modified = Unofficial modified version (Rodov) based on 1.6.54:
+about_original = Original program by Tom Tomich (Tombraider2006):
+about_donationware = Shareware / Donationware: every feature is free, with no keys or limits
+about_support = If you find the program useful or use it commercially, please support its author:
+license = License
+
+# Main window
+language_changed = 🌐 Language changed to English
+toggle_theme = Toggle Theme
+show_hide = Show/Hide
+refresh = Refresh
+interval_sec = {n} sec
+printer_name_example = My Printer
+printer_label = Printer
+unknown_error = Unknown error
+printer_not_found = Printer not found
+fill_ip_port = Please fill in IP address and port
+fill_bambu_credentials = Please fill in Access Code and Serial Number
+mqtt_connecting = Connecting via MQTT...
+save_printers_error = Error saving printers:
+export_analytics_error = Error exporting analytics:
+smart_plug_default = Smart Plug
+bambu_blocked_note = <strong>Important:</strong> As of January 2025, Bambu Lab blocked third-party apps.
+read_more = Read more →
+test_without_auth = 🔍 Test without auth
+testing_short = ⏳ Testing...
+scan_checked = IPs checked:
+login_password_required = login and password required
+
+# Temperature sensors
+sensors_discovering = Discovering sensors...
+sensors_failed = Failed to discover sensors
+sensors_custom = Custom temperature sensors:
+sensors_auto = Using automatic temperature detection
+
+# Web server messages
+web_server_started = Web server started at {url}
+web_server_stopped = Web server stopped
+web_server_running = Web server is already running
+web_server_not_running = Web server is not running
+web_server_start_error = Start error:
+web_server_stop_error = Stop error:
+web_server_status_error = Error updating web server status:
+web_interface_opened = Web interface opened
+web_interface_open_error = Error opening web interface:
+
+# Analytics data removal
+clear_printer_confirm = Delete all analytics data for printer “{name}”?\n\nThis cannot be undone!
+clear_printer_done = Deleted {count} analytics events for “{name}”
+orphaned_none = No data from deleted printers.\n\nAll events belong to current printers.
+orphaned_found = Events found: {events}. Deleted printers: {printers}.
+orphaned_line = • {id}...: {count} events
+orphaned_confirm = Delete this data?
+orphaned_done = Deleted {count} events from deleted printers
+export_data = 📥 Data Export
+
+# Klipper connection check
+klipper_test_ok = ✅ Connected! The printer does not require authorization.
+klipper_test_auth = 🔐 The printer requires authorization ({status}). Enter the credentials above.
+klipper_test_failed = ❌ Connection failed:
+klipper_test_network = ❌ Network error: cannot connect to the printer.\n\nPossible reasons:\n• The printer is off\n• Wrong IP/port\n• Blocked by firewall\n• Network problems
+klipper_test_error = ❌ Connection error:
+klipper_need_credentials = 🔐 Credentials are needed to test with authorization:\n\n• Fill in the login and password fields above\n• Or press “Test Connection” for printers without authorization
+
+# Smart plugs: power off
+power_off_reason_complete = Automatic power-off after the print finished
+power_off_auto = Auto power-off
+power_off_reason_error = Automatic power-off after a print error
+power_off_error = Power-off on error
+power_off = Power off
+emergency_title = 🔥 EMERGENCY SHUTDOWN
+emergency_alert = 🔥 EMERGENCY SHUTDOWN!\n\nPrinter: {name}\nReason: {reason}\nMCU temperature: {temp}°C\n\nPower was cut automatically to prevent damage.
+emergency_overheat = Control board overheating
+emergency_telegram = 🔥🚨 *CRITICAL EVENT!*\n\n⚡ *Emergency power-off*\n🌡️ *MCU temperature:* {temp}°C (critical!)\n⚠️ *Reason:* {reason}\n\n🛡️ Power was cut automatically to prevent damage.\n🔧 The equipment needs to be checked!
+
+# Telegram messages
+telegram_msg_event = Event
+telegram_msg_message = Message
+telegram_msg_time = Time
+telegram_test_printer = Test Printer
+telegram_test_event = Test notification
+telegram_test_message = This is a test message from 3D Printer Control Panel
+telegram_error = Telegram error:
+telegram_send_failed = Failed to send Telegram message
+
+# Send to print
+mass_print_interrupt = Interrupt sending the files?
+mass_print_format_error = Unsupported file format. Only .gcode is allowed
+mass_print_uploading = Uploading file...
+mass_print_waiting = Waiting...
+mass_print_sent = File sent
+mass_print_partial = Sent: {ok} of {total}. Errors: {errors}
+mass_print_bad_type = Unsupported printer type:
+mass_print_auth = HTTP {status}: the printer requires a login and password
+mass_print_upload_error = File upload error
+mass_print_start_error = Failed to start printing
+mass_print_no_adapter = Printer adapter not found
+mass_print_not_connected = Printer is not connected
+mass_print_bambu_manual = For Bambu Lab printers automatic upload works only on P1S and H2D.\n\nOptions:\n1. Upload the file with Bambu Studio\n2. Use the Bambu Handy app\n3. Copy the file to the printer's SD card\n\nFile: {file}\nPrinter: {name}\n\nAfter that you can start the print from this program.
+mass_print_file = Selected file:
+mass_print_size = Size:
+mass_print_count = Printers selected:
+mass_print_bambu_title = Bambu Lab printers
+mass_print_bambu_limit = <strong>Limitation:</strong> Automatic file upload is not supported yet.
+mass_print_bambu_works = <strong>What works:</strong> Starting files that are already uploaded.
+mass_print_bambu_how = <strong>How to use:</strong> Upload the file with Bambu Studio, then start the print here.
+mass_print_klipper_title = Klipper printers
+mass_print_klipper_full = <strong>Full support:</strong> Automatic file upload and print start.
+mass_print_klipper_protocol = <strong>Protocol:</strong> Moonraker API (HTTP).
+mass_print_klipper_formats = <strong>Formats:</strong> .gcode files.
+
+# Bambu Lab connection
+bambu_timeout = connection timed out (10 s)
+bambu_error_prefix = Bambu Lab connection error ({protocol}):
+bambu_error_refused = The printer is unavailable. Check the IP address and make sure the printer is on.
+bambu_error_timeout = Timed out. Check the network connection and firewall.
+bambu_error_ip = Wrong IP address.
+bambu_error_code = Wrong Access Code. Check the code in the printer settings.
+bambu_ui_title = Bambu Lab Printer Interface
+bambu_ui_loading_data = Loading printer data...
+bambu_ui_status_ready = READY
+bambu_ui_status_printing = PRINTING
+bambu_ui_status_paused = PAUSED
+bambu_ui_status_error = ERROR
+bambu_ui_status_complete = COMPLETE
+bambu_ui_status_offline = OFFLINE
+bambu_ui_status_unknown = UNKNOWN
+bambu_ui_set = Set
+bambu_ui_uploading = Uploading...
+bambu_ui_ams_status = 🎨 AMS Status:
+bambu_ui_ams_info = {count} unit(s), Active: Tray {tray}
+bambu_ui_loading_camera = Loading camera stream...
+bambu_ui_printer_info = Printer Information
+bambu_ui_led_on = Turn LED On
+bambu_ui_led_off = Turn LED Off
+bambu_ui_screenshot = Save Screenshot
+bambu_ui_show_hide = Show/Hide
+bambu_ui_error_code = Code:
+
+# Web interface (in the browser)
+web_ui_connected = Connected
+web_ui_connecting = Connecting...
+web_ui_printers = Printers
+web_ui_loading = Loading data...
+web_ui_details = Printer details
+web_ui_toggle_theme = Toggle theme
+web_ui_list_error = Failed to load the printer list
+web_ui_server_error = Server connection error
+web_ui_data_error = Failed to load printer data
+web_ui_not_found = No printers found
+web_ui_add_hint = Add printers in the desktop application
+web_ui_address = Address:
+web_ui_state = State:
+web_ui_file = File:
+web_ui_progress = Progress:
+web_ui_temperatures = Temperatures:
+web_ui_updated = Updated:
+web_ui_test = 🔗 Test
+web_ui_testing = ⏳ Testing...
+web_ui_available = ✅ Available
+web_ui_test_error = ❌ Error
+web_ui_no_connection = ❌ No connection
+web_ui_printing = Printing
+web_ui_ready = Idle
+web_ui_complete = Complete
+web_ui_paused = Paused
+web_ui_cancelled = Cancelled
+web_ui_error = Error
+web_ui_offline = Offline
+web_ui_unknown = Unknown
+web_ui_seconds_ago = {n}s ago
+web_ui_minutes_ago = {n}m ago
+web_ui_hours_ago = {n}h ago
+web_ui_type = Type:
+web_ui_status = Status:
+web_ui_nozzle = Nozzle:
+web_ui_bed = Bed:
+web_ui_chamber = Chamber:
+web_ui_print = 📊 Print
+web_ui_hint = 💡 <strong>Hint:</strong> Use the desktop application for full control
+web_ui_api_docs = API Docs
+web_ui_docs_title = Web server — Documentation
+web_ui_docs_back = ← Back to the control panel
+web_ui_docs_missing = Documentation not found
+bambu_ui_nozzle_range = Nozzle temperature must be between 0 and 300 °C
+bambu_ui_bed_range = Bed temperature must be between 0 and 120 °C
+my_printer = My Printer
+region_europe = Europe
+region_usa = USA
+region_china = China
+region_india = India
+loading = Loading...
+ha_devices_not_found = No Home Assistant devices found
+unit_kwh = kWh
+web_ui_license = For commercial use, contact the developer for a license
+menu_own_localization = Your own localization…
+localization_title = 🌐 Your own localization
+localization_how = How to translate the program into your language is explained at the top of any localization file, for example <code>en.txt</code>.
+localization_folder = Folder with localization files (inside the program folder):
+localization_restart = Put your file into this folder and restart the program: the language appears in the Language menu. Your files are kept when the program is updated.
+localization_share = You can share a finished translation: attach the file to an issue on GitHub so it can be included in the next version.
+delete_all_detail = Printers to be deleted: {count}. Their analytics and history will be deleted too. This cannot be undone.
+export_error = Export error
+import_result = Printers imported: {count}
+import_duplicates = Skipped, this address is already in the list: {count}
+import_invalid = Skipped entries with errors: {count}
+import_without_password = Passwords and access codes in the file can only be read by the program that created it. Enter them again: {names}
+
+# Printer interfaces window
+tabs_back_to_main = Back to main screen
+tabs_loading_interface = Loading interface
+tabs_interface_loaded = Interface loaded
+tabs_interface_load_failed = Failed to load interface
+tabs_check_printer_connection = Check printer connection
+tabs_retry_loading = Retry loading
+tabs_printer = Printer
+tabs_error = Error
+tabs_connection_error = Connection error
+tabs_please_check = Please check:
+tabs_printer_powered_on = Printer is powered on
+tabs_network_working = Network connection is working
+tabs_web_accessible = Web interface is accessible in browser
+tabs_action_edit = ✏️ Edit
+tabs_action_test = 🔄 Test
+tabs_action_sensors = 🌡️ Sensors
+tabs_action_remove = 🗑️ Remove
+tabs_power = Power
+tabs_power_on = Turn on power
+tabs_power_off = Turn off power
+tabs_confirm_remove = Remove printer
+
+# Bambu Lab printer window
+bambu_ui_status = Status
+bambu_ui_printer_control = Printer Control
+bambu_ui_pause = Pause
+bambu_ui_resume = Resume
+bambu_ui_stop = Stop
+bambu_ui_print_speed = Print Speed
+bambu_ui_current_speed = Current Speed
+bambu_ui_speed_silent = Silent
+bambu_ui_speed_normal = Normal
+bambu_ui_speed_sport = Sport
+bambu_ui_speed_ludicrous = Ludicrous
+bambu_ui_temperature_control = Temperature Control
+bambu_ui_nozzle_temperature = Nozzle Temperature
+bambu_ui_bed_temperature = Bed Temperature
+bambu_ui_set_temperature = Set Temperature
+bambu_ui_fan_control = Fan Control
+bambu_ui_chamber_fan = Chamber
+bambu_ui_aux_fan = Auxiliary
+bambu_ui_cooling_fan = Cooling
+bambu_ui_file_upload = File Upload
+bambu_ui_select_file = Select File
+bambu_ui_upload_file = Upload File
+bambu_ui_start_print = Start Print
+bambu_ui_supported_formats = Supported Formats
+bambu_ui_supported_formats_details = Supported formats: .gcode (Max: 100MB)
+bambu_ui_print_progress = Print Progress
+bambu_ui_print_details = Print Details
+bambu_ui_temperatures = Temperatures
+bambu_ui_remaining_time = Remaining Time
+bambu_ui_current_layer = Current Layer
+bambu_ui_print_speed_label = Print Speed
+bambu_ui_no_file = No file
+bambu_ui_no_file_selected = No file selected
+bambu_ui_target = Target
+bambu_ui_ambient = Ambient
+bambu_ui_ip_address = IP Address
+bambu_ui_serial_number = Serial Number
+bambu_ui_connection = Connection
+bambu_ui_camera = Camera
+bambu_ui_last_update = Last Update
+bambu_ui_live_camera = Live Camera
+bambu_ui_camera_image_not_available = Camera image not available
+bambu_ui_nozzle = Nozzle
+bambu_ui_bed = Bed
+bambu_ui_chamber = Chamber
+bambu_ui_unknown = Unknown
+bambu_ui_not_available = Not available
+bambu_ui_available = Available
+bambu_ui_offline = OFFLINE
+bambu_ui_connection_error = Connection Error
+bambu_ui_connection_error_desc = Unable to connect to printer. Please check:
+bambu_ui_check_ip = Printer IP address is correct
+bambu_ui_check_network = Computer and printer are on the same network
+bambu_ui_check_lan_mode = Printer is in LAN Only Mode
+bambu_ui_real_time_data_info = 💡 This interface displays real-time data from your Bambu Lab printer via MQTT
+
+# Tray icon tooltip
+tray_error = error
+tray_paused = paused
+tray_complete = done, 100%
+tray_printing = printing
+tray_ready = idle
+tray_offline = offline
+tray_empty = No printers
+tray_left = left
+tray_h = h
+tray_m = min
+tray_update = ⬆ Update available
+
+# Help: Telegram
+help_telegram_01 = 🤖 Telegram Bot Setup Help
+help_telegram_02 = 📋 Step 1: Create a bot in Telegram
+help_telegram_03 = <strong>1.</strong> Open Telegram and find <strong>@BotFather</strong>
+help_telegram_04 = <strong>2.</strong> Send command: <code>/newbot</code>
+help_telegram_05 = <strong>3.</strong> Follow instructions to choose name and username for your bot
+help_telegram_06 = <strong>4.</strong> After creation you will get <strong>Bot Token</strong> - save it!
+help_telegram_07 = <strong>💡 Example token:</strong> <code>1234567890:ABCdefGHIjklMNopQRstUVwxyz</code>
+help_telegram_08 = 🆔 Step 2: Get your Chat ID
+help_telegram_09 = <strong>For private chat:</strong>
+help_telegram_10 = <strong>1.</strong> Find bot <strong>@userinfobot</strong> in Telegram
+help_telegram_11 = <strong>2.</strong> Send command <code>/start</code>
+help_telegram_12 = <strong>3.</strong> It will show your Chat ID - copy it
+help_telegram_13 = <strong>For group or channel:</strong>
+help_telegram_14 = <strong>1.</strong> Add your bot to group/channel as administrator
+help_telegram_15 = <strong>2.</strong> For channel: give bot "Post Messages" permission
+help_telegram_16 = <strong>3.</strong> Send any message to group/channel
+help_telegram_17 = <strong>4.</strong> Open this URL in browser (replace YOUR_BOT_TOKEN):
+help_telegram_18 = <code>https://api.telegram.org/botYOUR_BOT_TOKEN/getUpdates</code>
+help_telegram_19 = <strong>5.</strong> Find "chat" object and copy "id" value (will be negative number)
+help_telegram_20 = <strong>💡 Chat ID examples:</strong><br>Private chat: <code>123456789</code><br>Group/Channel: <code>-1001234567890</code>
+help_telegram_21 = 📢 How to add bot to channel
+help_telegram_22 = <strong>1.</strong> Open your channel in Telegram
+help_telegram_23 = <strong>2.</strong> Tap channel name → <strong>Administrators</strong>
+help_telegram_24 = <strong>3.</strong> Tap <strong>Add Administrator</strong>
+help_telegram_25 = <strong>4.</strong> Find your bot by name and select it
+help_telegram_26 = <strong>5.</strong> Enable permission: <strong>Post Messages</strong>
+help_telegram_27 = <strong>6.</strong> Tap <strong>Save</strong>
+help_telegram_28 = <strong>⚠️ Important:</strong> Without "Post Messages" permission bot won't be able to send notifications to channel!
+help_telegram_29 = ⚙️ Step 3: Setup in program
+help_telegram_30 = <strong>1.</strong> Open Telegram settings in program
+help_telegram_31 = <strong>2.</strong> Paste your <strong>Bot Token</strong> in corresponding field
+help_telegram_32 = <strong>3.</strong> Paste your <strong>Chat ID</strong> in corresponding field
+help_telegram_33 = <strong>4.</strong> Click "Test Connection" to check connection
+help_telegram_34 = <strong>5.</strong> Click "Save" to save settings
+help_telegram_35 = ⚠️ Important notes
+help_telegram_36 = Never share bot token with other people
+help_telegram_37 = Chat ID can be negative for groups and channels
+help_telegram_38 = For channels add bot as administrator
+help_telegram_39 = Make sure bot can send messages
+
+# Help: Bambu Lab
+help_bambu_01 = 🎋 Bambu Lab Printer Setup
+help_bambu_02 = 📋 Step 1: Prepare printer
+help_bambu_03 = <strong>1.</strong> Turn on Bambu Lab printer
+help_bambu_04 = <strong>2.</strong> Make sure printer is connected to Wi-Fi
+help_bambu_05 = <strong>3.</strong> Find IP address on printer screen
+help_bambu_06 = <strong>4.</strong> Remember or write down the IP address
+help_bambu_07 = 🔐 Step 2: Get Access Code
+help_bambu_08 = <strong>1.</strong> Open mobile app <strong>Bambu Handy</strong>
+help_bambu_09 = <strong>2.</strong> Connect to printer (if not already connected)
+help_bambu_10 = <strong>3.</strong> Go to printer settings
+help_bambu_11 = <strong>4.</strong> Find <strong>"LAN Mode"</strong> or <strong>"Access Code"</strong> section
+help_bambu_12 = <strong>5.</strong> Copy the access code
+help_bambu_13 = 🆔 Step 3: Get Serial Number
+help_bambu_14 = <strong>1.</strong> In Bambu Handy app go to printer settings
+help_bambu_15 = <strong>2.</strong> Find <strong>"Device Info"</strong> section
+help_bambu_16 = <strong>3.</strong> Copy Serial Number (usually starts with letters, e.g.: 01S00A1234567890)
+help_bambu_17 = <strong>💡 Example Serial Number:</strong> <code>01S00A1234567890</code>
+help_bambu_18 = ⚙️ Step 4: Setup in program
+help_bambu_19 = <strong>1.</strong> Click "Add Printer" button in program
+help_bambu_20 = <strong>2.</strong> Select "Bambu Lab" type
+help_bambu_21 = <strong>3.</strong> Enter printer IP address
+help_bambu_22 = <strong>4.</strong> Enter Access Code
+help_bambu_23 = <strong>5.</strong> Enter Serial Number
+help_bambu_24 = <strong>6.</strong> Click "Test Connection" to verify
+help_bambu_25 = <strong>7.</strong> Click "Save" to save
+help_bambu_26 = ⚠️ Important notes
+help_bambu_27 = Printer must be on the same network as computer
+help_bambu_28 = Access Code may change when printer reboots
+help_bambu_29 = Serial Number remains constant
+help_bambu_30 = Make sure printer is on and connected to Wi-Fi
+help_bambu_31 = For old firmware (1.08.x) uses plain MQTT
+help_bambu_32 = For new firmware (1.09+) uses MQTTS (encrypted)
+help_bambu_33 = ✅ "LAN Only" Mode
+help_bambu_34 = If you have connection issues, try enabling "LAN Only" mode in printer settings:
+help_bambu_35 = Open Bambu Handy
+help_bambu_36 = Go to printer settings
+help_bambu_37 = Find "LAN Only Mode"
+help_bambu_38 = Enable this mode
+help_bambu_39 = Reboot printer
+
+# Help: printer management
+help_printers_01 = 🔧 Printer Management
+help_printers_02 = ➕ Manual Add
+help_printers_03 = Use when you know the printer's IP address. Perfect for adding one or multiple printers.
+help_printers_04 = Specify printer name
+help_printers_05 = Enter IP address (e.g., 192.168.1.100)
+help_printers_06 = Select type: Klipper or Bambu Lab
+help_printers_07 = For Bambu Lab: enter access code and serial number
+help_printers_08 = 🔍 Network Scan
+help_printers_09 = Automatically finds all Klipper printers on your network. Takes 1-2 minutes to complete.
+help_printers_10 = Scans IP range in your subnet
+help_printers_11 = Checks port 7125 (standard for Moonraker/Klipper)
+help_printers_12 = Shows found printers with selection option
+help_printers_13 = Can add all at once or select specific ones
+help_printers_14 = ⚠️ <strong>Note:</strong> Bambu Lab printers are not discoverable via scan and must be added manually.
+help_printers_15 = 📥 Import from File
+help_printers_16 = Restore printer list from a previously created backup (JSON file).
+help_printers_17 = Loads printer list from file
+help_printers_18 = Merges with existing printers (no duplicates)
+help_printers_19 = Useful when transferring settings to new computer
+help_printers_20 = Preserves all settings: IPs, ports, types, access codes
+help_printers_21 = 📤 Export to File
+help_printers_22 = Create a backup of all printers for saving or transferring.
+help_printers_23 = Saves all added printers to JSON file
+help_printers_24 = Includes all settings and parameters
+help_printers_25 = Recommended before OS reinstallation
+help_printers_26 = Can be used for regular backups
+help_printers_27 = 🔍 Connection Issues?
+help_printers_28 = Make sure printer and PC are on same network
+help_printers_29 = Check printer IP address in its settings (screen or web interface)
+help_printers_30 = For Klipper: verify Moonraker accessibility (port 7125)
+help_printers_31 = For Bambu Lab: enable Developer Mode and get access code
+help_printers_32 = Check that ports are not blocked by firewall
+help_printers_33 = 🎋 Detailed Bambu Lab Instructions
+
+# Help: analytics
+help_analytics_01 = 📊 Overview
+help_analytics_02 = The "Analytics" section allows you to track the efficiency of your 3D printers, analyze printing time, idle time, and energy consumption.
+help_analytics_03 = 📈 Key Performance Indicators (KPI)
+help_analytics_04 = <strong>Total print time</strong> — total active printing time for the selected period
+help_analytics_05 = <strong>Total idle time</strong> — time when the printer was ready but not printing
+help_analytics_06 = <strong>Efficiency</strong> — percentage of printing time from total available printer time
+help_analytics_07 = <strong>Energy cost</strong> — calculated cost of consumed electricity
+help_analytics_08 = ⚡ Energy Tab
+help_analytics_09 = Displays detailed energy consumption information:
+help_analytics_10 = Total power consumption in kWh
+help_analytics_11 = Cost of consumed energy
+help_analytics_12 = Average daily consumption
+help_analytics_13 = <em>Note: for accurate calculations, you need to specify printer wattage in settings.</em>
+help_analytics_14 = 📉 Inefficiency Tab
+help_analytics_15 = Shows periods when the printer was operating inefficiently:
+help_analytics_16 = Long pauses during printing (> 7 minutes)
+help_analytics_17 = Long gaps between prints (> 10 minutes)
+help_analytics_18 = You can specify a reason for each inefficiency period to keep track.
+help_analytics_19 = ⚙️ Settings Tab
+help_analytics_20 = Settings for analytics calculations:
+help_analytics_21 = <strong>Cost per 1 kWh</strong> — set your electricity tariff
+help_analytics_22 = <strong>Printer wattage</strong> — nominal power when printing and in idle mode
+help_analytics_23 = <strong>Clear data</strong> — delete all accumulated analytics data
+help_analytics_24 = 🔍 Filters
+help_analytics_25 = <strong>Period</strong> — select time interval for analysis (day, week, month, or custom)
+help_analytics_26 = <strong>Printer</strong> — filter data by specific printer or view statistics for all
+help_analytics_27 = 💾 Data Export
+help_analytics_28 = Use the "Export CSV" button to save detailed statistics in CSV format for further analysis in Excel or other programs.
+help_analytics_29 = ⚡ How to Calculate 3D Printer Power Consumption
+help_analytics_30 = For accurate energy consumption calculations, you need to know your printer's power consumption:
+help_analytics_31 = 📋 Method 1: Manufacturer Specifications
+help_analytics_32 = Check the printer's technical documentation
+help_analytics_33 = Look at the power supply label (Voltage × Amperage = Watts)
+help_analytics_34 = Example: 24V × 15A = 360W (nominal power)
+help_analytics_35 = 📊 Method 2: Measurement with Power Meter
+help_analytics_36 = <strong>Recommended!</strong> Use a household wattmeter (smart plug with power measurement)
+help_analytics_37 = Connect the printer through the power meter
+help_analytics_38 = Measure actual consumption during printing (usually 50-70% of nominal)
+help_analytics_39 = Measure consumption in standby mode (usually 5-15W)
+help_analytics_40 = 🔢 Method 3: Component Calculation
+help_analytics_41 = Sum the power of main components:
+help_analytics_42 = <strong>Heated bed:</strong> usually 150-300W (depends on size)
+help_analytics_43 = <strong>Hotend:</strong> usually 40-60W
+help_analytics_44 = <strong>Stepper motors:</strong> 4-6 motors × 10-20W = 40-120W
+help_analytics_45 = <strong>Electronics:</strong> boards, display ≈ 10-20W
+help_analytics_46 = <strong>Fans:</strong> 2-5W each
+help_analytics_47 = <strong>Lighting/camera:</strong> 5-10W (if present)
+help_analytics_48 = <em>Example calculation: 200W (bed) + 50W (hotend) + 80W (motors) + 15W (electronics) + 10W (fans) = 355W</em>
+help_analytics_49 = 💡 Typical Values for Different Printers
+help_analytics_50 = <strong>Small printers</strong> (Ender 3, Prusa Mini): 120-200W printing, 5-10W idle
+help_analytics_51 = <strong>Medium printers</strong> (Prusa i3, Ender 5): 200-350W printing, 8-15W idle
+help_analytics_52 = <strong>Large printers</strong> (CR-10, Voron): 350-600W printing, 10-20W idle
+help_analytics_53 = <strong>Bambu Lab</strong> (X1, P1): 250-400W printing, 10-15W idle
+help_analytics_54 = ⚙️ Where to Enter Data
+help_analytics_55 = Go to <strong>Analytics → Settings</strong> and specify:
+help_analytics_56 = <strong>Nominal printing power (W)</strong> — average power during active printing
+help_analytics_57 = <strong>Idle power (W)</strong> — power when printer is on but not printing
+help_analytics_58 = <em>💡 Tip: It's better to specify real measured values for more accurate energy cost calculations!</em>
+
+# Help: web server and plugs
+help_webserver_title = 🌐 Web server: how to use it
+help_webserver_1 = What it does
+help_webserver_1_1 = You can watch your printers in the browser of a phone, tablet or another computer. Nothing has to be installed on them.
+help_webserver_1_2 = The computer must be on and the program must be running (it may be minimized).
+help_webserver_2 = How to start it
+help_webserver_2_1 = Click “Web server” on the main screen. Port <code>8000</code> usually needs no change.
+help_webserver_2_2 = Click “Start”. The address appears in the same window, for example <code>http://192.168.1.100:8000</code>.
+help_webserver_2_3 = Open this address in the browser of a device connected to the same network.
+help_webserver_2_4 = The server starts by itself the next time the program runs. To prevent that, click “Stop”.
+help_webserver_3 = If the page does not open
+help_webserver_3_1 = Check that the device is on the same network: guest Wi-Fi is often separated from the main one.
+help_webserver_3_2 = Allow the program through Windows Firewall for private networks.
+help_webserver_3_3 = If the server does not start, another program may be using the port. Enter a different one, for example <code>8080</code>.
+help_webserver_4 = Security
+help_webserver_4_1 = The page has no password: anyone on your network can see it. Do not open this port to the internet on your router.
+help_tuya_title = ☁️ Tuya / Smart Life plugs
+help_tuya_1 = Preparation
+help_tuya_1_1 = Add the plug to the <strong>Smart Life</strong> or <strong>Tuya Smart</strong> phone app and check that it switches on and off.
+help_tuya_1_2 = Give the plug a clear name, for example “Qidi printer”.
+help_tuya_2 = Project on the Tuya website
+help_tuya_2_1 = Register at <code>iot.tuya.com</code> and sign in.
+help_tuya_2_2 = Open <strong>Cloud → Development</strong> and click <strong>Create Cloud Project</strong>. Choose <strong>Smart Home</strong> and the Data Center your country belongs to in Smart Life.
+help_tuya_2_3 = Copy the <strong>Access ID</strong> and <strong>Access Secret</strong> from the project page. Do not share them.
+help_tuya_2_4 = On the <strong>Service API</strong> tab check that the smart home APIs are subscribed. Free access may be limited in time: if the plugs stop responding, extend it there.
+help_tuya_2_5 = On the <strong>Devices</strong> tab link your app account (<strong>Link App Account</strong>). The plug then appears in the project device list.
+help_tuya_3 = Setup in the program
+help_tuya_3_1 = In “Settings” → “Smart plugs” choose Tuya Cloud API and the same region as in the project.
+help_tuya_3_2 = Enter the Access ID and Access Secret, click “Test connection”, then “Save”.
+help_tuya_4 = If it does not work
+help_tuya_4_1 = Connection error: check the region, Access ID, Access Secret and the internet. Tuya works through the cloud.
+help_tuya_4_2 = The plug list is empty: check that the app account is linked to the project and the plug is online.
+help_homeassistant_title = 🏠 Plugs through Home Assistant
+help_homeassistant_1 = Preparation
+help_homeassistant_1_1 = You need a running Home Assistant server on your network. How to install it: <code>home-assistant.io/installation</code>.
+help_homeassistant_1_2 = Add the plug to Home Assistant and check that it switches on and off there. The program sees entities whose ID starts with <code>switch.</code>
+help_homeassistant_2 = Access token
+help_homeassistant_2_1 = In Home Assistant click your name at the bottom left and open the <strong>Security</strong> tab.
+help_homeassistant_2_2 = At the very bottom, under Long-lived access tokens, create a token and copy it at once: it is shown only once.
+help_homeassistant_3 = Setup in the program
+help_homeassistant_3_1 = In “Settings” → “Smart plugs” choose Home Assistant.
+help_homeassistant_3_2 = Enter the address, for example <code>http://homeassistant.local:8123</code>, and the token. Click “Test connection”, then “Save”.
+help_homeassistant_4 = If it does not work
+help_homeassistant_4_1 = The address does not open: use the server IP instead of <code>homeassistant.local</code>, for example <code>http://192.168.1.50:8123</code>.
+help_homeassistant_4_2 = Access error: create a new token and paste all of it.
+help_plugs_link = Linking to a printer
+help_plugs_link_1 = Click the printer card, click “Edit”, and in the “Smart plug” section choose the connection type and your plug.
+help_plugs_link_2 = Automatic power-off is set there too: after printing with a delay, on an error and on board overheating. Fans stop once the power is off, so make the delay long enough for the printer to cool down.

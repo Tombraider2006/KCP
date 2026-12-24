@@ -6,7 +6,7 @@
 
 **[🇷🇺 Русский](../README.md)** | **[🇬🇧 English](README_EN.md)**
 
-![3D Printer Control Panel](https://img.shields.io/badge/Version-1.5.9-blue.svg)
+![3D Printer Control Panel](https://img.shields.io/badge/Version-1.6.75-blue.svg)
 ![Electron](https://img.shields.io/badge/Electron-22.0+-green.svg)
 ![Node.js](https://img.shields.io/badge/Node.js-14.0+-green.svg)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Mac-lightgrey.svg)
@@ -14,6 +14,12 @@
 
 **Control panel for 3D printers with Klipper firmware and Bambu Lab**  
 *Convenient interface for monitoring and controlling multiple 3D printers*
+
+> **This is an unofficial modified version (Rodov)** based on 1.6.54. Original program and author: **[Tombraider2006/KCP](https://github.com/Tombraider2006/KCP)**
+>
+> Changes: login/password support for Klipper printers (Moonraker), tray icon with printer status, minimize on close, slicer-based print time, update check via this repository.
+>
+> **📥 Download for Windows: [Releases](https://github.com/Rodov/KCP/releases/latest)**
 
 **[⬇️ Quick navigation](#-table-of-contents)**
 
@@ -398,6 +404,8 @@ Support via crypto (no card needed):
 ---
 
 ## 📄 License
+
+**Shareware / Donationware** - every feature is available with no keys or limits; donations to the author are voluntary.
 
 **Non-Commercial License** - free use for personal, educational and non-commercial purposes.
 

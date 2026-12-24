@@ -1,0 +1,8606 @@
+// ============================================================================
+// 3D PRINTER CONTROL PANEL - RENDERER PROCESS
+// ============================================================================
+//
+// TABLE OF CONTENTS (быстрая навигация - используйте Ctrl+F):
+//
+// 1. CONFIGURATION & STATE ........................ Line 58
+//    1.1. Application Config ...................... Line 62
+//    1.2. Printer State ........................... Line 79
+//    1.3. Analytics State ......................... Line 100
+//    1.4. Telegram Config ......................... Line 132
+//    1.5. Status Priority ......................... Line 152
+//
+// 2. INITIALIZATION & SETUP ....................... Line 162
+//    2.1. App Initialization ...................... Line 172
+//    2.2. Data Loading & Persistence .............. Line 285
+//    2.3. Language & Localization ................. Line 406
+//
+// 3. PRINTER MANAGEMENT ........................... Line 676
+//    3.1. Add/Edit/Remove Printers ................ Line 686
+//    3.2. Status Updates & Sorting ................ Line 2178
+//    3.3. Printer Display & UI .................... Line 3486
+//    3.4. Web Server Management ................... Line 1338
+//
+// 4. PRINTER CONNECTIONS .......................... Line 2781
+//    4.1. Connection Testing ...................... Line 2796
+//    4.2. Bambu Lab Integration ................... Line 2806
+//    4.3. Klipper Integration ..................... Line 2916
+//    4.4. WebSocket Management .................... Line 3120
+//
+// 5. ANALYTICS SYSTEM ............................. Line 2232
+//    5.1. Event Tracking .......................... Line 2238
+//    5.2. Inefficiency Detection .................. Line 2262
+//    5.3. Metrics Calculation ..................... Line 4086
+//    5.4. Analytics UI ............................ Line 3636
+//    5.5. Charts & Visualization .................. Line 4457
+//    5.6. Data Export ............................. Line 5280
+//
+// 6. NOTIFICATIONS ................................ Line 5675
+//    6.1. Telegram Integration .................... Line 5681
+//    6.2. Notification Sending .................... Line 6018
+//    6.3. Event Notifications ..................... Line 6497
+//
+// 7. NETWORK SCANNER .............................. Line 6369
+//
+// 8. SMART PLUGS INTEGRATION ..................... Line 8324
+//    8.1. Tuya Integration ........................ Line 8331
+//    8.2. Home Assistant Integration .............. Line 8963
+//
+// 9. UPDATE CHECKER ............................... Line 8549
+//
+// 10. UTILITY FUNCTIONS ........................... Line 4762
+//    10.1. Formatters ............................. Line 4776
+//    10.2. Status Helpers ......................... Line 4842
+//    10.3. Temperature Sensors .................... Line 5033
+//    10.4. Theme Toggle ........................... Line 8278
+//    10.5. Console & Diagnostics .................. Line 8115
+//
+// ============================================================================
+
+// ============================================================================
+// 1. CONFIGURATION & STATE
+// ============================================================================
+
+// 1.1. Application Config
+const CONFIG = {
+  UPDATE_INTERVAL: 30000,
+  CONNECTION_TIMEOUT: 8000,
+  AUTH_TIMEOUT: 15000, // Увеличенный таймаут для авторизации
+  RETRY_INTERVAL: 10000,
+};
+
+// Development mode flag (для условного логирования)
+// В renderer процессе нет доступа к process.argv, поэтому отключаем dev логирование
+const IS_DEV = false;
+
+// Network Scanner State (глобальные переменные для сканера)
+let scanInProgress = false;
+let foundPrintersInScan = [];
+let selectedPrintersForBatch = new Set();
+
+// 1.2. Printer State
+let printers = [];
+window.printers = printers; // Делаем доступным глобально для массовой печати
+
+// Глобальная функция для получения списка принтеров
+window.getPrinters = function () {
+  return printers;
+};
+let websocketConnections = {};
+let currentPollingInterval = CONFIG.UPDATE_INTERVAL;
+let connectionRetries = {};
+let previousStatuses = {};
+let retryAttempts = {};
+let nextRetryAt = {};
+let updateInterval = null;
+let retryInterval = null;
+
+// Debounce для оптимизации частых вызовов
+let sortDebounceTimer = null;
+let counterDebounceTimer = null;
+
+// 1.3. Analytics State
+let analytics = {
+  // events: [{printerId, ts, from, to}], status transitions
+  events: [],
+  // settings
+  energyCostPerKwh: 7.0,
+  currency: 'RUB',
+  // optional wattage per printerId
+  wattageByPrinter: {},
+  // Track last inefficiency periods to avoid duplicate notifications (persistent)
+  lastInefficiencyCheck: {},
+};
+
+// Analytics Helper: Date formatting
+// Fixes timezone issue: uses local time instead of UTC (исправлено 09.10.2025)
+function getLocalDateString(timestamp) {
+  const date = new Date(timestamp);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+// Chart.js instances storage for proper cleanup
+let chartInstances = {};
+
+// Current analytics tab
+let currentAnalyticsTab = 'eff';
+
+// Current language
+let currentLang = BROWSER_LANGUAGE; // язык выбирает главный процесс
+
+// 1.4. Telegram Configuration
+let telegramConfig = {
+  enabled: false,
+  botToken: '',
+  chatId: '',
+  notifications: {
+    printComplete: true,
+    printStart: true,
+    printError: true,
+    printPaused: true,
+    printerOffline: false,
+    printerOnline: false,
+    inefficiency: true,
+    inefficiencyReason: true,
+    // Новые детализированные флаги для неэффективности
+    inefficiencyGaps: true, // простой между заданиями
+    inefficiencyPauses: true, // паузы во время печати
+    programStart: true,
+    powerOff: true, // Уведомления об автоотключении питания
+    emergencyShutdown: true, // Уведомления об аварийном отключении
+  },
+};
+
+// 1.5. Status Priority (для сортировки принтеров)
+const STATUS_PRIORITY = {
+  error: 100,
+  paused: 90,
+  complete: 80,
+  ready: 70,
+  offline: 10,
+  printing: 50,
+};
+
+// ============================================================================
+// 2. INITIALIZATION & SETUP
+// ============================================================================
+
+// 2.1. App Initialization
+document.addEventListener('DOMContentLoaded', function () {
+  initApp();
+  setupToggleVisibilityButtons();
+});
+
+async function initApp() {
+  // ОПТИМИЗАЦИЯ: Сначала настраиваем обработчики (не требует await)
+  if (window.electronAPI) {
+    // Настраиваем обработчики меню
+    window.electronAPI.onMenuSettings((section) => {
+      if (section === 'printers') startNetworkScan();
+      if (section === 'telegram') openTelegramSettingsModal();
+      if (section === 'smart-plugs') openSmartPlugsModal();
+    });
+
+    window.electronAPI.onShowTelegramHelpModal(() => {
+      showTelegramHelpModal();
+    });
+
+    window.electronAPI.onShowBambuHelpModal(() => {
+      showBambuLabHelpModal();
+    });
+
+    window.electronAPI.onCheckUpdatesMenu(() => {
+      manualCheckForUpdates();
+    });
+
+    window.electronAPI.onShowAboutModal(openAboutModal);
+    window.electronAPI.onShowLocalizationModal(openLocalizationModal);
+    window.electronAPI.onPrinterTabAction(handlePrinterTabAction);
+
+    // Слушаем изменения языка
+    if (window.electronAPI.onLanguageChanged) {
+      window.electronAPI.onLanguageChanged(() => {
+        loadLocalization();
+        currentLang = BROWSER_LANGUAGE;
+        updateInterfaceLanguage();
+        renderGuide();
+        resetPrinterCards();
+        updatePrintersDisplay();
+        if (document.getElementById('analyticsModal').style.display === 'block') {
+          populateAnalyticsPrinterSelect();
+          setAnalyticsTab(currentAnalyticsTab);
+        }
+        if (document.getElementById('historyModal').style.display === 'block') renderStatusHistory();
+        addConsoleMessage(t('language_changed'), 'info');
+      });
+    }
+
+    window.electronAPI.onEventLogVisible(showEventLog);
+
+    // Обработчик запроса данных принтера для Bambu Lab интерфейса
+    if (window.electronAPI.onGetPrinterData) {
+      window.electronAPI.onGetPrinterData(async (event, printerId) => {
+        await sendPrinterDataToBambuInterface(printerId);
+      });
+    }
+
+    // Обработчик обновлений данных от Bambu Lab принтеров
+    if (window.electronAPI.onBambuPrinterUpdate) {
+      window.electronAPI.onBambuPrinterUpdate(async (updateData) => {
+        await handleBambuPrinterUpdate(updateData);
+      });
+    }
+  }
+
+  await Promise.all([
+    loadPrintersFromStorage(),
+    loadTelegramSettings(),
+    // Сначала события: при первом запуске новой версии они переносятся из настроек
+    loadAnalyticsEvents().then(loadAnalytics),
+    startStatusHistory(),
+    window.electronAPI.storeGet('showEventLog', false).then(showEventLog),
+  ]);
+
+  // Обновляем интерфейс один раз
+  updateInterfaceLanguage();
+  updatePrintersDisplay();
+
+  addConsoleMessage(t('panel_started'), 'info');
+  addConsoleMessage(t('add_printers_hint'), 'info');
+
+  // Опрашиваем все принтеры сразу, не дожидаясь интервала опроса
+  printers.forEach((printer) => queuePrinterTask(printer, 'poll', testPrinterConnection));
+
+  // Запускаем периодические обновления
+  startPeriodicUpdates();
+
+  // ОПТИМИЗАЦИЯ: Отправляем уведомление в фоне, не блокируя загрузку
+  setTimeout(() => {
+    sendProgramStartNotification();
+  }, 1000);
+}
+
+// ============================================================================
+// 2.2. Data Loading & Persistence
+// ============================================================================
+
+async function loadAnalytics() {
+  try {
+    if (window.electronAPI && window.electronAPI.storeGet) {
+      const data = await window.electronAPI.storeGet('analytics', null);
+      if (data) {
+        analytics = { ...analytics, ...data };
+
+        // Ensure lastInefficiencyCheck exists
+        if (!analytics.lastInefficiencyCheck) {
+          analytics.lastInefficiencyCheck = {};
+        }
+
+        // Clean old entries (older than 30 days) to prevent memory bloat
+        const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
+        const cleanedCheck = {};
+        for (const key in analytics.lastInefficiencyCheck) {
+          // Key format: "printerId:fromTimestamp:toTimestamp"
+          const parts = key.split(':');
+          if (parts.length >= 3) {
+            const toTimestamp = parseInt(parts[parts.length - 1], 10);
+            if (toTimestamp >= thirtyDaysAgo) {
+              cleanedCheck[key] = analytics.lastInefficiencyCheck[key];
+            }
+          }
+        }
+        analytics.lastInefficiencyCheck = cleanedCheck;
+      }
+    }
+  } catch {}
+}
+
+const ANALYTICS_DAYS = 90;
+
+/** События аналитики лежат в отдельном журнале; записи старше 90 дней удаляются при запуске. */
+async function loadAnalyticsEvents() {
+  const events = await window.electronAPI.readEventLog('analyticsEvents');
+  const oldest = Date.now() - ANALYTICS_DAYS * 24 * 60 * 60 * 1000;
+  analytics.events = events.filter((e) => e.ts >= oldest);
+  if (analytics.events.length < events.length) await rewriteAnalyticsEvents();
+}
+
+/** Нужно после удаления событий; новые дописывает trackStatusTransition. */
+function rewriteAnalyticsEvents() {
+  delete eventLogQueue.analyticsEvents; // эти записи уже есть в analytics.events
+  return window.electronAPI.rewriteEventLog('analyticsEvents', analytics.events);
+}
+
+async function saveAnalytics() {
+  try {
+    if (window.electronAPI && window.electronAPI.storeSet) {
+      const { events, ...settings } = analytics;
+      await window.electronAPI.storeSet('analytics', settings);
+    }
+  } catch {}
+}
+
+// Функция глубокого объединения объектов
+function deepMerge(target, source) {
+  for (const key in source) {
+    if (source.hasOwnProperty(key)) {
+      if (source[key] && typeof source[key] === 'object' && !Array.isArray(source[key])) {
+        if (!target[key] || typeof target[key] !== 'object') {
+          target[key] = {};
+        }
+        deepMerge(target[key], source[key]);
+      } else {
+        if (source[key] !== undefined && source[key] !== null) {
+          target[key] = source[key];
+        }
+      }
+    }
+  }
+  return target;
+}
+
+// Отладочная функция для логирования данных принтера
+function debugPrinterData(printer, source) {
+  // Отключено в production
+  if (!IS_DEV) return;
+
+  console.log(`=== DEBUG ${printer.name} (${source}) ===`);
+  console.log('Status:', printer.status);
+  console.log('Print Stats:', printer.data.print_stats || 'N/A');
+  console.log('Virtual SD:', printer.data.virtual_sdcard || 'N/A');
+  console.log('Display Status:', printer.data.display_status || 'N/A');
+  console.log('Filename from getFileName:', getFileName(printer));
+
+  // Показываем все температурные сенсоры
+  console.log('🌡️ Temperature Sensors:');
+  let foundSensors = false;
+  for (const [key, value] of Object.entries(printer.data)) {
+    if (
+      key.startsWith('temperature_sensor ') ||
+      key.startsWith('temperature_fan ') ||
+      key.startsWith('heater_generic ')
+    ) {
+      const temp = value && (value.temperature ?? value.temp ?? value.value);
+      console.log(`  📊 ${key}: ${temp}°C`, value);
+      foundSensors = true;
+    }
+  }
+  if (!foundSensors) {
+    console.log('  ❌ No temperature sensors found');
+  }
+
+  console.log('================================');
+}
+
+// Функция для обновления кнопок помощи
+// Журнал событий виден, только если включён в меню «Вид → Логи»
+function showEventLog(visible) {
+  document.getElementById('eventLogSection').hidden = !visible;
+  scrollEventLog();
+}
+
+// Функция для обновления языка интерфейса
+function updateInterfaceLanguage() {
+  document.title = t('title');
+
+  const headerTitle = document.querySelector('header h1');
+  if (headerTitle) headerTitle.textContent = t('title');
+
+  const intervalLabel = document.querySelector('.interval-selector label');
+  if (intervalLabel) intervalLabel.textContent = t('polling_interval');
+
+  const cardTitles = document.querySelectorAll('.card h2');
+  if (cardTitles[0]) cardTitles[0].textContent = t('printer_status');
+  if (cardTitles[1]) cardTitles[1].textContent = t('event_log');
+
+  const clearLogBtn = document.querySelector('[onclick="clearConsole()"]');
+  if (clearLogBtn) clearLogBtn.textContent = t('clear_log');
+
+  const exportLogBtn = document.querySelector('[onclick="exportLogs()"]');
+  if (exportLogBtn) exportLogBtn.textContent = t('export_log');
+
+  // Update all elements with data-i18n attributes
+  const i18nElements = document.querySelectorAll('[data-i18n]');
+  i18nElements.forEach((element) => {
+    const key = element.getAttribute('data-i18n');
+    if (key && typeof t === 'function') {
+      const translation = t(key);
+      if (translation && translation !== key) {
+        element.textContent = translation;
+      }
+    }
+  });
+
+  // Тексты с тегами: из файла языка пропускаются только простые, без атрибутов
+  document.querySelectorAll('[data-i18n-html]').forEach((element) => {
+    element.innerHTML = t(element.dataset.i18nHtml);
+  });
+  document.querySelectorAll('#pollingInterval option').forEach((option) => {
+    option.textContent = t('interval_sec', { n: option.value / 1000 });
+  });
+  localizeAnalyticsUi();
+
+  // Update all elements with data-i18n-placeholder attributes
+  const placeholderElements = document.querySelectorAll('[data-i18n-placeholder]');
+  placeholderElements.forEach((element) => {
+    const key = element.getAttribute('data-i18n-placeholder');
+    if (key && typeof t === 'function') {
+      const translation = t(key);
+      if (translation && translation !== key) {
+        element.placeholder = translation;
+      }
+    }
+  });
+
+  // Update all elements with data-i18n-title attributes
+  const titleElements = document.querySelectorAll('[data-i18n-title]');
+  titleElements.forEach((element) => {
+    const key = element.getAttribute('data-i18n-title');
+    if (key && typeof t === 'function') {
+      const translation = t(key);
+      if (translation && translation !== key) {
+        element.title = translation;
+      }
+    }
+  });
+
+  const analyticsBtnText = document.getElementById('analyticsBtnText');
+  if (analyticsBtnText) analyticsBtnText.textContent = t('analytics').replace('📈 ', '');
+
+  // Обновляем модальные окна
+  updateModalTranslations();
+}
+
+function updateModalTranslations() {
+  const addModal = document.getElementById('addPrinterModal');
+  if (addModal) {
+    const title = addModal.querySelector('h3');
+    const nameLabel = addModal.querySelector('label[for="printerName"]');
+    const ipLabel = addModal.querySelector('label[for="printerIP"]');
+    const portLabel = addModal.querySelector('label[for="printerPort"]');
+    const webPortLabel = addModal.querySelector('label[for="webInterfacePort"]');
+    const addBtn = addModal.querySelector('.modal-footer .btn-primary');
+    const cancelBtn = addModal.querySelector('.modal-footer .btn:not(.btn-primary)');
+
+    if (title) title.textContent = t('add_printer_modal');
+    if (nameLabel) nameLabel.textContent = t('printer_name');
+    if (ipLabel) ipLabel.textContent = t('printer_ip');
+    if (portLabel) portLabel.textContent = t('moonraker_port');
+    if (webPortLabel) webPortLabel.textContent = t('web_port');
+    if (addBtn) addBtn.textContent = t('add_button');
+    if (cancelBtn) cancelBtn.textContent = t('cancel_button');
+  }
+
+  const editModal = document.getElementById('editPrinterModal');
+  if (editModal) {
+    const title = editModal.querySelector('h3');
+    const nameLabel = editModal.querySelector('label[for="editPrinterName"]');
+    const ipLabel = editModal.querySelector('label[for="editPrinterIP"]');
+    const portLabel = editModal.querySelector('label[for="editPrinterPort"]');
+    const webPortLabel = editModal.querySelector('label[for="editWebInterfacePort"]');
+    const saveBtn = editModal.querySelector('.modal-footer .btn-primary');
+    const cancelBtn = editModal.querySelector('.modal-footer .btn:not(.btn-primary)');
+
+    if (title) title.textContent = t('edit_printer_modal');
+    if (nameLabel) nameLabel.textContent = t('printer_name');
+    if (ipLabel) ipLabel.textContent = t('printer_ip');
+    if (portLabel) portLabel.textContent = t('moonraker_port');
+    if (webPortLabel) webPortLabel.textContent = t('web_port');
+    if (saveBtn) saveBtn.textContent = t('save_button');
+    if (cancelBtn) cancelBtn.textContent = t('cancel_button');
+  }
+
+  // Обновляем модальное окно Telegram
+  const telegramModal = document.getElementById('telegramSettingsModal');
+  if (telegramModal) {
+    const title = telegramModal.querySelector('h3');
+    const tokenLabel = telegramModal.querySelector('label[for="telegramBotToken"]');
+    const chatLabel = telegramModal.querySelector('label[for="telegramChatId"]');
+    const enableSpan = document.getElementById('labelEnableTelegram');
+    const notifyTitle = document.getElementById('telegramNotifyTitle');
+    const completeSpan = document.getElementById('labelPrintComplete');
+    const startSpan = document.getElementById('labelPrintStart');
+    const errorSpan = document.getElementById('labelPrintError');
+    const pausedSpan = document.getElementById('labelPrintPaused');
+    const offlineSpan = document.getElementById('labelPrinterOffline');
+    const onlineSpan = document.getElementById('labelPrinterOnline');
+    const inefficiencySpan = document.getElementById('labelInefficiency');
+    const inefficiencyReasonSpan = document.getElementById('labelInefficiencyReason');
+    const programStartSpan = document.getElementById('labelProgramStart');
+    const saveBtn = telegramModal.querySelector('.modal-footer .btn-primary');
+    const testBtn = telegramModal.querySelector('.modal-footer .btn-secondary');
+    const cancelBtn = telegramModal.querySelector(
+      '.modal-footer .btn:not(.btn-primary):not(.btn-secondary):not(.btn-help)',
+    );
+
+    if (title) title.textContent = t('telegram_settings');
+    if (tokenLabel) tokenLabel.textContent = t('bot_token');
+    if (chatLabel) chatLabel.textContent = t('chat_id');
+    if (enableSpan) enableSpan.textContent = t('enable_notifications');
+    if (notifyTitle) notifyTitle.textContent = t('notify_on');
+    if (completeSpan) completeSpan.textContent = t('print_complete');
+    if (startSpan) startSpan.textContent = t('print_start');
+    if (errorSpan) errorSpan.textContent = t('print_error');
+    if (pausedSpan) pausedSpan.textContent = t('print_paused');
+    if (offlineSpan) offlineSpan.textContent = t('printer_offline');
+    if (onlineSpan) onlineSpan.textContent = t('printer_online');
+    if (inefficiencySpan) inefficiencySpan.textContent = t('inefficiency_event');
+    if (inefficiencyReasonSpan) inefficiencyReasonSpan.textContent = t('inefficiency_reason_saved');
+    // Новые подписи для детализированных чекбоксов неэффективности
+    const labelGaps = document.getElementById('labelInefficiencyGaps');
+    const labelPauses = document.getElementById('labelInefficiencyPauses');
+    if (labelGaps)
+      labelGaps.textContent = t('inefficiency_gaps');
+    if (labelPauses)
+      labelPauses.textContent = t('inefficiency_pauses');
+    if (programStartSpan) programStartSpan.textContent = t('program_start');
+    if (saveBtn) saveBtn.textContent = t('save');
+    if (testBtn) testBtn.textContent = t('test_connection');
+    if (cancelBtn) cancelBtn.textContent = t('cancel_button');
+
+    // Обновляем подсказки
+    const botTokenHelp = telegramModal.querySelector('#telegramBotToken')?.nextElementSibling;
+    const chatIdHelp = telegramModal.querySelector('#telegramChatId')?.nextElementSibling;
+    if (botTokenHelp) botTokenHelp.textContent = t('get_bot_token_from_botfather');
+    if (chatIdHelp) chatIdHelp.textContent = t('send_start_to_bot');
+  }
+
+  // Обновляем модальное окно Bambu Lab Info
+  const bambuInfoModal = document.getElementById('bambuInfoModal');
+  if (bambuInfoModal) {
+    const title = bambuInfoModal.querySelector('#bambuInfoModalTitle');
+    const message = bambuInfoModal.querySelector('#bambuInfoMessage');
+    const noWeb = bambuInfoModal.querySelector('#bambuInfoNoWeb');
+    const helpBtn = bambuInfoModal.querySelector('#bambuInfoHelpBtn');
+
+    if (title) title.innerHTML = t('bambu_info_modal_title');
+    if (message) message.innerHTML = `ℹ️ ${t('bambu_info_message')}`;
+    if (noWeb) noWeb.textContent = t('bambu_info_no_web');
+    if (helpBtn) helpBtn.textContent = t('bambu_info_help');
+  }
+
+  // Обновляем модальное окно Add & Manage Printers
+  const networkScanModal = document.getElementById('networkScanModal');
+  if (networkScanModal) {
+    const title = networkScanModal.querySelector('#networkScanModalTitle');
+    const addManuallyBtn = networkScanModal.querySelector('#addManuallyBtn');
+    const startScanBtn = networkScanModal.querySelector('#startScanBtn');
+    const importFromFileBtn = networkScanModal.querySelector('#importFromFileBtn');
+    const exportToFileBtn = networkScanModal.querySelector('#exportToFileBtn');
+    const addManuallyHint = networkScanModal.querySelector('#addManuallyHint');
+    const scanHint = networkScanModal.querySelector('#scanHint');
+    const importHint = networkScanModal.querySelector('#importHint');
+    const exportHint = networkScanModal.querySelector('#exportHint');
+    const scanProgressText = networkScanModal.querySelector('#scanProgressText');
+    const scanResultsTitle = networkScanModal.querySelector('#scanResultsTitle');
+    const noResultsMessage = networkScanModal.querySelector('#noResultsMessage');
+    const noResultsTip = networkScanModal.querySelector('#noResultsTip');
+    const scanCloseBtn = networkScanModal.querySelector('#scanCloseBtn');
+
+    if (title) title.textContent = t('add_manage_printers');
+    if (addManuallyBtn) addManuallyBtn.textContent = t('add_manually');
+    if (startScanBtn) startScanBtn.textContent = t('start_scan');
+    if (importFromFileBtn) importFromFileBtn.textContent = t('import_btn');
+    if (exportToFileBtn) exportToFileBtn.textContent = t('export_btn');
+    if (addManuallyHint) addManuallyHint.textContent = t('add_manually_hint');
+    if (scanHint) scanHint.textContent = t('scan_hint');
+    if (importHint) importHint.textContent = t('import_hint');
+    if (exportHint) exportHint.textContent = t('export_hint');
+    if (scanProgressText) scanProgressText.textContent = t('scanning_network');
+    if (scanResultsTitle) {
+      const count = document.getElementById('foundPrintersCount')?.textContent || '0';
+      scanResultsTitle.innerHTML = `${t('found_printers')} (<span id="foundPrintersCount">${count}</span>)`;
+    }
+    if (noResultsMessage) noResultsMessage.textContent = t('no_printers_found');
+    if (noResultsTip) noResultsTip.textContent = t('scan_tip');
+    if (scanCloseBtn) scanCloseBtn.textContent = t('close');
+
+    // Кнопка Help
+    const helpBtnText = networkScanModal.querySelector('#helpBtnText');
+    if (helpBtnText) helpBtnText.textContent = t('help');
+  }
+
+  // Обновляем кнопку управления принтерами в header
+
+  // Обновляем переводы для кнопки массовой печати
+  const massPrintBtn = document.querySelector('[data-i18n="mass_print_btn"]');
+  if (massPrintBtn) massPrintBtn.textContent = t('mass_print_btn');
+
+
+  // Обновляем кнопки в модальном окне сканирования
+  const selectAllBtn = document.getElementById('selectAllBtnText');
+  if (selectAllBtn) selectAllBtn.textContent = t('select_all');
+
+  const deselectAllBtn = document.getElementById('deselectAllBtnText');
+  if (deselectAllBtn) deselectAllBtn.textContent = t('deselect_all');
+
+  const batchAddAllBtn = document.getElementById('batchAddAllBtnText');
+  if (batchAddAllBtn) batchAddAllBtn.textContent = t('batch_add_all');
+
+  // Обновляем модальное окно Clear Analytics
+  updateClearAnalyticsModalTranslations();
+
+  // Обновляем модальное окно Inefficiency Comment
+  updateInefficiencyCommentModalTranslations();
+
+  // Обновляем модальное окно Temperature Sensors
+  const tempSensorsModal = document.getElementById('tempSensorsModal');
+  if (tempSensorsModal) {
+    const modalTitle = document.getElementById('tempSensorsModalTitle');
+    const forAdvanced = document.getElementById('tempSensorsForAdvanced');
+    const descText = document.getElementById('tempSensorsDescText');
+    const autoRecommended = document.getElementById('tempSensorsAutoRecommended');
+    const saveBtn = document.getElementById('tempSensorsSaveBtn');
+    const skipBtn = document.getElementById('tempSensorsSkipBtn');
+
+    if (modalTitle) modalTitle.textContent = t('temp_sensors_modal_title');
+    if (forAdvanced) forAdvanced.textContent = t('temp_sensors_for_advanced');
+    if (descText) descText.textContent = t('temp_sensors_description');
+    if (autoRecommended) autoRecommended.textContent = t('temp_sensors_auto_recommended');
+    if (saveBtn) saveBtn.textContent = t('temp_sensors_save_custom');
+    if (skipBtn) skipBtn.textContent = t('temp_sensors_use_auto');
+  }
+}
+
+// ============================================================================
+// 3. PRINTER MANAGEMENT
+// ============================================================================
+
+// 3.1. Add/Edit/Remove Printers
+
+/**
+ * Принудительно очищает поля формы добавления принтера
+ * Вызывается только при необходимости (например, после успешного добавления)
+ */
+function clearAddPrinterForm() {
+  const nameInput = document.getElementById('printerName');
+  const ipInput = document.getElementById('printerIP');
+  const webPortInput = document.getElementById('webInterfacePort');
+  const accessCodeInput = document.getElementById('accessCode');
+  const serialNumberInput = document.getElementById('serialNumber');
+
+  if (nameInput) nameInput.value = '';
+  if (ipInput) ipInput.value = '';
+  if (webPortInput) webPortInput.value = '';
+  if (accessCodeInput) accessCodeInput.value = '';
+  if (serialNumberInput) serialNumberInput.value = '';
+
+  // Убеждаемся, что все поля разблокированы после очистки
+  unlockAddPrinterFields();
+}
+
+/**
+ * Принудительно очищает поля формы редактирования принтера
+ * Вызывается только при необходимости
+ */
+function clearEditPrinterForm() {
+  const nameInput = document.getElementById('editPrinterName');
+  const ipInput = document.getElementById('editPrinterIP');
+  const portInput = document.getElementById('editPrinterPort');
+  const webPortInput = document.getElementById('editWebInterfacePort');
+  const accessCodeInput = document.getElementById('editAccessCode');
+  const serialNumberInput = document.getElementById('editSerialNumber');
+
+  if (nameInput) nameInput.value = '';
+  if (ipInput) ipInput.value = '';
+  if (portInput) portInput.value = '7125';
+  if (webPortInput) webPortInput.value = '';
+  if (accessCodeInput) accessCodeInput.value = '';
+  if (serialNumberInput) serialNumberInput.value = '';
+}
+
+/**
+ * Принудительно очищает все глобальные переменные состояния модальных окон
+ * Вызывается для предотвращения утечек памяти
+ */
+function clearAllModalStates() {
+  // Очищаем переменные состояния модальных окон
+  if (currentAuthPrinter) currentAuthPrinter = null;
+  if (currentPrinterForTempSelection) currentPrinterForTempSelection = null;
+  if (currentIneffPeriod) currentIneffPeriod = null;
+
+  console.log('[Modal States] All modal states cleared');
+}
+
+/**
+ * Принудительно разблокирует все поля в модальном окне добавления принтера
+ * Вызывается после ошибок валидации для восстановления функциональности
+ */
+function unlockAddPrinterFields() {
+  const fields = ['printerName', 'printerIP', 'webInterfacePort', 'accessCode', 'serialNumber'];
+
+  fields.forEach((fieldId) => {
+    const field = document.getElementById(fieldId);
+    if (field) {
+      field.disabled = false;
+      field.readOnly = false;
+      field.removeAttribute('disabled');
+      field.removeAttribute('readonly');
+      field.style.pointerEvents = 'auto';
+      field.style.opacity = '1';
+      field.style.cursor = 'text';
+      field.style.backgroundColor = 'rgba(255, 255, 255, 0.1)';
+      field.style.color = 'var(--text-color)';
+      field.style.border = '1px solid rgba(0, 212, 255, 0.3)';
+    }
+  });
+}
+
+// Глобальная функция для тестирования
+window.testFields = function () {
+  const fields = ['printerName', 'printerIP', 'webInterfacePort', 'accessCode', 'serialNumber'];
+  fields.forEach((fieldId) => {
+    const field = document.getElementById(fieldId);
+    if (field) {
+      console.log(`Field ${fieldId}: disabled=${field.disabled}, readOnly=${field.readOnly}`);
+    }
+  });
+};
+
+/**
+ * Принудительно разблокирует все поля в модальном окне редактирования принтера
+ * Вызывается после ошибок валидации для восстановления функциональности
+ */
+function unlockEditPrinterFields() {
+  const fields = [
+    'editPrinterName',
+    'editPrinterIP',
+    'editPrinterPort',
+    'editWebInterfacePort',
+    'editAccessCode',
+    'editSerialNumber',
+    'editKlipperUsername',
+    'editKlipperPassword',
+  ];
+
+  fields.forEach((fieldId) => {
+    const field = document.getElementById(fieldId);
+    if (field) {
+      field.disabled = false;
+      field.readOnly = false;
+    }
+  });
+
+  console.log('[Edit Printer] All fields unlocked');
+}
+
+/**
+ * Принудительно разблокирует все поля в модальном окне авторизации Klipper
+ * Вызывается после ошибок валидации для восстановления функциональности
+ */
+function unlockKlipperAuthFields() {
+  const fields = ['klipperAuthUsername', 'klipperAuthPassword'];
+
+  fields.forEach((fieldId) => {
+    const field = document.getElementById(fieldId);
+    if (field) {
+      field.disabled = false;
+      field.readOnly = false;
+    }
+  });
+
+  console.log('[Klipper Auth] All fields unlocked');
+}
+
+// Функция переключения полей в зависимости от типа принтера
+function togglePrinterTypeFields(modalType) {
+  const prefix = modalType === 'add' ? '' : 'edit';
+  const selectId = modalType === 'add' ? 'printerType' : 'editPrinterType';
+  const printerType = document.getElementById(selectId)?.value || 'klipper';
+
+  const klipperFields = document.getElementById(`${prefix}${prefix ? 'K' : 'k'}lipperFields`);
+  const bambuFields = document.getElementById(`${prefix}${prefix ? 'B' : 'b'}ambuFields`);
+
+  if (klipperFields && bambuFields) {
+    if (printerType === 'klipper') {
+      klipperFields.style.display = 'block';
+      bambuFields.style.display = 'none';
+    } else if (printerType === 'bambu') {
+      klipperFields.style.display = 'none';
+      bambuFields.style.display = 'block';
+    }
+  }
+}
+
+function openAddPrinterModal() {
+  const modal = document.getElementById('addPrinterModal');
+  if (modal) {
+    // Очищаем поля формы ТОЛЬКО если они пустые (первое открытие)
+    const nameInput = document.getElementById('printerName');
+    const ipInput = document.getElementById('printerIP');
+    const webPortInput = document.getElementById('webInterfacePort');
+    const accessCodeInput = document.getElementById('accessCode');
+    const serialNumberInput = document.getElementById('serialNumber');
+
+    // Очищаем только если поля пустые - сохраняем введенные данные
+    if (nameInput && !nameInput.value) nameInput.value = '';
+    if (ipInput && !ipInput.value) ipInput.value = '';
+    if (webPortInput && !webPortInput.value) webPortInput.value = '';
+    if (accessCodeInput && !accessCodeInput.value) accessCodeInput.value = '';
+    if (serialNumberInput && !serialNumberInput.value) serialNumberInput.value = '';
+
+    // Update translations before showing modal
+    updateInterfaceLanguage();
+
+    modal.style.display = 'block';
+    // Устанавливаем Klipper по умолчанию и показываем соответствующие поля
+    const typeSelect = document.getElementById('printerType');
+    if (typeSelect) {
+      typeSelect.value = 'klipper';
+      togglePrinterTypeFields('add');
+    }
+
+    // Инициализируем кнопки показа/скрытия для модального окна
+    setupToggleVisibilityButtons();
+
+    // Добавляем автоматическую разблокировку полей Bambu Lab при фокусе
+    setupBambuFieldAutoUnlock();
+
+    // Убеждаемся, что все поля разблокированы при открытии модального окна
+    unlockAddPrinterFields();
+
+    // Дополнительная проверка через небольшую задержку
+    setTimeout(() => {
+      unlockAddPrinterFields();
+    }, 100);
+  }
+}
+
+function closeAddPrinterModal() {
+  const modal = document.getElementById('addPrinterModal');
+  if (modal) modal.style.display = 'none';
+
+  // НЕ очищаем поля формы при закрытии модального окна добавления
+  // Пользователь может повторно открыть модальное окно и увидеть введенные данные
+  // Это удобно при многократном добавлении принтеров с похожими настройками
+}
+
+async function addPrinter() {
+  const nameInput = document.getElementById('printerName');
+  const ipInput = document.getElementById('printerIP');
+  const typeInput = document.getElementById('printerType');
+
+  if (!nameInput || !ipInput || !typeInput) return;
+
+  const name = nameInput.value.trim();
+  const ip = ipInput.value.trim();
+  const type = typeInput.value;
+
+  if (!name || !ip) {
+    // Показываем уведомление без блокировки
+    addConsoleMessage(t('fill_fields'), 'error');
+
+    // Разблокируем все поля после ошибки валидации
+    unlockAddPrinterFields();
+
+    // Фокусируемся на поле имени
+    if (nameInput) {
+      nameInput.focus();
+    }
+
+    return;
+  }
+
+  const printer = {
+    id: generateId(),
+    name: name,
+    ip: ip,
+    type: type,
+    status: 'offline',
+    data: {},
+    lastUpdate: null,
+    connectionType: null,
+    order: printers.length,
+  };
+
+  // Klipper-specific fields
+  if (type === 'klipper') {
+    const webPortInput = document.getElementById('webInterfacePort');
+    printer.port = '7125'; // Klipper всегда использует порт 7125
+    printer.webPort = webPortInput ? webPortInput.value.trim() : '80';
+
+    // Убеждаемся, что поля Klipper не заблокированы
+    if (webPortInput) {
+      webPortInput.disabled = false;
+    }
+  }
+
+  // Bambu Lab-specific fields
+  if (type === 'bambu') {
+    const accessCodeInput = document.getElementById('accessCode');
+    const serialNumberInput = document.getElementById('serialNumber');
+
+    if (!accessCodeInput || !serialNumberInput) {
+      addConsoleMessage(t('fill_bambu_credentials'), 'error');
+      return;
+    }
+
+    printer.accessCode = accessCodeInput.value.trim();
+    printer.serialNumber = serialNumberInput.value.trim();
+
+    if (!printer.accessCode || !printer.serialNumber) {
+      // Показываем уведомление без блокировки
+      addConsoleMessage(
+        'Access Code and Serial Number are required for Bambu Lab printers',
+        'error',
+      );
+
+      // Разблокируем все поля после ошибки валидации
+      unlockAddPrinterFields();
+
+      // Фокусируемся на поле Access Code
+      if (accessCodeInput) {
+        accessCodeInput.focus();
+      }
+
+      return;
+    }
+  }
+
+  // Маркируем время добавления
+  printer.addedAt = Date.now();
+  printers.push(printer);
+  window.printers = printers; // Обновляем глобальную ссылку
+  savePrintersToStorage();
+  sortPrinters();
+  updatePrintersDisplay();
+  testPrinterConnection(printer, true);
+
+  // Очищаем поля формы только после успешного добавления принтера
+  clearAddPrinterForm();
+  closeAddPrinterModal();
+
+  // Обновляем список результатов сканирования, если панель сканирования открыта
+  const networkScanModal = document.getElementById('networkScanModal');
+  if (
+    networkScanModal &&
+    networkScanModal.style.display === 'block' &&
+    foundPrintersInScan.length > 0
+  ) {
+    displayScanResults(foundPrintersInScan);
+  }
+
+  const connInfo = type === 'klipper' ? `${ip}:${printer.port}` : `${ip} (${printer.serialNumber})`;
+  addConsoleMessage(`✅ ${t('printer_added')} ${name} (${connInfo})`, 'info');
+}
+
+async function editPrinter(printerId, event) {
+  if (event) event.stopPropagation();
+  const printer = printers.find((p) => p.id === printerId);
+  if (!printer) return;
+
+  // Update translations before showing modal
+  updateInterfaceLanguage();
+
+  const idInput = document.getElementById('editPrinterId');
+  const typeInput = document.getElementById('editPrinterType');
+  const nameInput = document.getElementById('editPrinterName');
+  const ipInput = document.getElementById('editPrinterIP');
+  const modal = document.getElementById('editPrinterModal');
+
+  if (idInput) idInput.value = printer.id;
+  if (nameInput) nameInput.value = printer.name;
+  if (ipInput) ipInput.value = printer.ip;
+
+  // Устанавливаем тип принтера
+  const printerType = printer.type || 'klipper';
+  if (typeInput) {
+    typeInput.value = printerType;
+    togglePrinterTypeFields('edit');
+  }
+
+  // Заполняем поля в зависимости от типа
+  if (printerType === 'klipper') {
+    const portInput = document.getElementById('editPrinterPort');
+    const webPortInput = document.getElementById('editWebInterfacePort');
+    if (portInput) portInput.value = printer.port || '7125';
+    if (webPortInput) webPortInput.value = printer.webPort || '80';
+
+    // Заполняем поля авторизации
+    const usernameInput = document.getElementById('editKlipperUsername');
+    const passwordInput = document.getElementById('editKlipperPassword');
+    const saveCredsInput = document.getElementById('editKlipperSaveCreds');
+
+    if (usernameInput) usernameInput.value = printer.authUsername || '';
+    if (passwordInput) passwordInput.value = printer.authPassword || '';
+    if (saveCredsInput) saveCredsInput.checked = printer.authSave !== false;
+  } else if (printerType === 'bambu') {
+    const accessCodeInput = document.getElementById('editAccessCode');
+    const serialNumberInput = document.getElementById('editSerialNumber');
+    if (accessCodeInput) accessCodeInput.value = printer.accessCode || '';
+    if (serialNumberInput) serialNumberInput.value = printer.serialNumber || '';
+  }
+
+  // Загружаем настройки умных розеток
+  const plugTypeSelect = document.getElementById('editPlugType');
+
+  // Определяем тип подключения
+  if (printer.tuyaDeviceId) {
+    plugTypeSelect.value = 'tuya';
+  } else if (printer.haEntityId) {
+    plugTypeSelect.value = 'homeassistant';
+  } else {
+    plugTypeSelect.value = '';
+  }
+
+  // Показываем правильные поля и загружаем устройства
+  await togglePlugDeviceFields();
+
+  // Восстанавливаем выбранное устройство после загрузки списка
+  if (printer.tuyaDeviceId) {
+    const tuyaDeviceSelect = document.getElementById('editTuyaDevice');
+    if (tuyaDeviceSelect) {
+      tuyaDeviceSelect.value = printer.tuyaDeviceId;
+    }
+  } else if (printer.haEntityId) {
+    const haEntitySelect = document.getElementById('editHAEntity');
+    if (haEntitySelect) {
+      haEntitySelect.value = printer.haEntityId;
+    }
+  }
+
+  // Загружаем настройки автоматизации
+  const autoShutdownEnabledInput = document.getElementById('editAutoShutdownEnabled');
+  const autoShutdownDelayInput = document.getElementById('editAutoShutdownDelay');
+  const autoShutdownErrorInput = document.getElementById('editAutoShutdownError');
+  const autoShutdownOverheatInput = document.getElementById('editAutoShutdownOverheat');
+
+  if (autoShutdownEnabledInput)
+    autoShutdownEnabledInput.checked = printer.autoShutdownEnabled === true;
+  if (autoShutdownDelayInput) autoShutdownDelayInput.value = printer.autoShutdownDelay || 5;
+  if (autoShutdownErrorInput) autoShutdownErrorInput.checked = printer.autoShutdownError === true;
+  if (autoShutdownOverheatInput)
+    autoShutdownOverheatInput.checked = printer.autoShutdownOverheat === true;
+
+  // Добавляем обработчики изменения select
+  const tuyaDeviceSelect = document.getElementById('editTuyaDevice');
+  const haEntitySelect = document.getElementById('editHAEntity');
+  if (tuyaDeviceSelect) {
+    tuyaDeviceSelect.onchange = toggleTuyaAutomationSection;
+  }
+  if (haEntitySelect) {
+    haEntitySelect.onchange = toggleHAAutomationSection;
+  }
+
+  if (modal) modal.style.display = 'block';
+
+  // Переинициализируем кнопки показа/скрытия для модального окна редактирования
+  setupToggleVisibilityButtons();
+
+  // Добавляем автоматическую разблокировку полей Bambu Lab при фокусе
+  setupBambuFieldAutoUnlock();
+
+  // Убеждаемся, что все поля разблокированы при открытии модального окна
+  unlockEditPrinterFields();
+}
+
+async function savePrinterChanges() {
+  const idInput = document.getElementById('editPrinterId');
+  if (!idInput) return;
+
+  const printerId = idInput.value;
+  const printer = printers.find((p) => p.id === printerId);
+
+  if (printer) {
+    const typeInput = document.getElementById('editPrinterType');
+    const nameInput = document.getElementById('editPrinterName');
+    const ipInput = document.getElementById('editPrinterIP');
+    const connectionKey = () =>
+      JSON.stringify([printer.ip, printer.port, printer.authUsername, printer.authPassword]);
+    const oldConnectionKey = connectionKey();
+
+    if (nameInput) printer.name = nameInput.value.trim();
+    if (ipInput) printer.ip = ipInput.value.trim();
+
+    // Обновляем тип принтера
+    if (typeInput) {
+      printer.type = typeInput.value;
+    }
+
+    // Обновляем поля в зависимости от типа
+    if (printer.type === 'klipper') {
+      const portInput = document.getElementById('editPrinterPort');
+      const webPortInput = document.getElementById('editWebInterfacePort');
+      if (portInput) printer.port = portInput.value.trim();
+      if (webPortInput) printer.webPort = webPortInput.value.trim();
+
+      const usernameInput = document.getElementById('editKlipperUsername');
+      const passwordInput = document.getElementById('editKlipperPassword');
+      const saveCredsInput = document.getElementById('editKlipperSaveCreds');
+      if (usernameInput) printer.authUsername = usernameInput.value.trim();
+      if (passwordInput) printer.authPassword = passwordInput.value;
+      // Без галочки логин и пароль действуют только до закрытия программы
+      if (saveCredsInput) printer.authSave = saveCredsInput.checked;
+      if (connectionKey() !== oldConnectionKey) resetKlipperAuth(printer);
+    } else if (printer.type === 'bambu') {
+      const accessCodeInput = document.getElementById('editAccessCode');
+      const serialNumberInput = document.getElementById('editSerialNumber');
+      if (accessCodeInput) printer.accessCode = accessCodeInput.value.trim();
+      if (serialNumberInput) printer.serialNumber = serialNumberInput.value.trim();
+    }
+
+    // Обновляем настройки умных розеток
+    const plugTypeSelect = document.getElementById('editPlugType');
+    const plugType = plugTypeSelect ? plugTypeSelect.value : '';
+
+    // Настройки автоматизации (общие для Tuya и HA)
+    const settings = {
+      autoShutdownEnabled: document.getElementById('editAutoShutdownEnabled')?.checked || false,
+      autoShutdownDelay: parseInt(document.getElementById('editAutoShutdownDelay')?.value) || 5,
+      autoShutdownError: document.getElementById('editAutoShutdownError')?.checked || false,
+      autoShutdownOverheat: document.getElementById('editAutoShutdownOverheat')?.checked || false,
+    };
+
+    if (plugType === 'tuya') {
+      // Работаем с Tuya
+      const tuyaDeviceSelect = document.getElementById('editTuyaDevice');
+      const selectedDevice = tuyaDeviceSelect ? tuyaDeviceSelect.value : '';
+
+      // Отвязываем Home Assistant если был
+      if (printer.haEntityId) {
+        delete printer.haEntityId;
+      }
+
+      if (selectedDevice) {
+        // Привязываем Tuya устройство
+        await window.electronAPI.tuyaLinkDevice(printerId, selectedDevice, settings);
+        printer.tuyaDeviceId = selectedDevice;
+      } else if (printer.tuyaDeviceId) {
+        // Отвязываем Tuya устройство
+        await window.electronAPI.tuyaUnlinkDevice(printerId);
+        delete printer.tuyaDeviceId;
+      }
+    } else if (plugType === 'homeassistant') {
+      // Работаем с Home Assistant
+      const haEntitySelect = document.getElementById('editHAEntity');
+      const selectedEntity = haEntitySelect ? haEntitySelect.value : '';
+
+      // Отвязываем Tuya если был
+      if (printer.tuyaDeviceId) {
+        await window.electronAPI.tuyaUnlinkDevice(printerId);
+        delete printer.tuyaDeviceId;
+      }
+
+      if (selectedEntity) {
+        // Привязываем Home Assistant entity
+        await window.electronAPI.haLinkDevice(printerId, selectedEntity, settings);
+        printer.haEntityId = selectedEntity;
+        printer.autoShutdownEnabled = settings.autoShutdownEnabled;
+        printer.autoShutdownDelay = settings.autoShutdownDelay;
+        printer.autoShutdownError = settings.autoShutdownError;
+        printer.autoShutdownOverheat = settings.autoShutdownOverheat;
+      } else if (printer.haEntityId) {
+        // Отвязываем Home Assistant entity
+        await window.electronAPI.haUnlinkDevice(printerId);
+        delete printer.haEntityId;
+        delete printer.autoShutdownEnabled;
+        delete printer.autoShutdownDelay;
+        delete printer.autoShutdownError;
+        delete printer.autoShutdownOverheat;
+      }
+    } else {
+      // Не выбран тип - отвязываем всё
+      if (printer.tuyaDeviceId) {
+        await window.electronAPI.tuyaUnlinkDevice(printerId);
+        delete printer.tuyaDeviceId;
+      }
+      if (printer.haEntityId) {
+        await window.electronAPI.haUnlinkDevice(printerId);
+        delete printer.haEntityId;
+        delete printer.autoShutdownEnabled;
+        delete printer.autoShutdownDelay;
+        delete printer.autoShutdownError;
+        delete printer.autoShutdownOverheat;
+      }
+    }
+
+    // Закрываем существующие подключения если тип изменился
+    if (websocketConnections[printer.id]) {
+      websocketConnections[printer.id].close();
+      delete websocketConnections[printer.id];
+    }
+
+    savePrintersToStorage();
+    sortPrinters();
+    updatePrintersDisplay();
+    testPrinterConnection(printer, true);
+    closeEditPrinterModal();
+
+    addConsoleMessage(`✏️ ${t('printer_updated')} ${printer.name}`, 'info');
+  }
+}
+
+function closeEditPrinterModal() {
+  const modal = document.getElementById('editPrinterModal');
+  if (modal) modal.style.display = 'none';
+
+  // НЕ очищаем поля формы при закрытии модального окна редактирования
+  // Пользователь может повторно открыть модальное окно для того же принтера
+  // и увидеть актуальные данные без необходимости повторного ввода
+}
+
+function openBambuInfoModal(printerName) {
+  const modal = document.getElementById('bambuInfoModal');
+  const nameElement = document.getElementById('bambuPrinterName');
+  const title = document.getElementById('bambuInfoModalTitle');
+  const message = document.getElementById('bambuInfoMessage');
+  const noWeb = document.getElementById('bambuInfoNoWeb');
+  const helpBtn = document.getElementById('bambuInfoHelpBtn');
+
+  if (modal && nameElement) {
+    // Устанавливаем имя принтера
+    nameElement.textContent = printerName;
+
+    // Применяем переводы
+    if (title) title.innerHTML = t('bambu_info_modal_title');
+    if (message) message.innerHTML = `ℹ️ ${t('bambu_info_message')}`;
+    if (noWeb) noWeb.textContent = t('bambu_info_no_web');
+    if (helpBtn) helpBtn.textContent = t('bambu_info_help');
+
+    modal.style.display = 'block';
+  }
+}
+
+function closeBambuInfoModal() {
+  const modal = document.getElementById('bambuInfoModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function openBambuLabHelpFromModal() {
+  // Вызываем IPC событие для открытия справки из main.js
+  if (window.electronAPI && window.electronAPI.send) {
+    window.electronAPI.send('show-bambu-help');
+  }
+}
+
+async function showBambuLabHelpModal() {
+  const modal = document.getElementById('bambuLabHelpModal');
+  const content = document.getElementById('bambuLabHelpContent');
+  const title = document.getElementById('bambuLabHelpTitle');
+
+  if (!modal || !content) return;
+
+  // Force refresh - clear any cached content
+  content.innerHTML = '';
+
+  // Set title
+  title.textContent = t('bambu_help_title');
+
+  content.innerHTML = getBambuLabHelpContent();
+
+  modal.style.display = 'block';
+}
+
+function closeBambuLabHelpModal() {
+  const modal = document.getElementById('bambuLabHelpModal');
+  if (modal) modal.style.display = 'none';
+}
+
+// ===== WEB SERVER MANAGEMENT =====
+
+let webServerInfo = null;
+
+async function toggleWebServerModal() {
+  const modal = document.getElementById('webServerModal');
+  if (!modal) return;
+
+  modal.style.display = 'flex';
+  await updateWebServerStatus();
+}
+
+function closeWebServerModal() {
+  const modal = document.getElementById('webServerModal');
+  if (modal) modal.style.display = 'none';
+}
+
+async function updateWebServerStatus() {
+  try {
+    webServerInfo = await window.electronAPI.getWebServerInfo();
+
+    const statusDot = document.getElementById('webServerStatusDot');
+    const statusText = document.getElementById('webServerStatusText');
+    const webServerInfo_div = document.getElementById('webServerInfo');
+    const toggleBtn = document.getElementById('webServerToggleBtn');
+    const toggleBtnText = document.getElementById('webServerToggleBtnText');
+    const openBtn = document.getElementById('webServerOpenBtn');
+    const urlElement = document.getElementById('webServerUrl');
+    const clientsElement = document.getElementById('webServerClients');
+    const portInput = document.getElementById('webServerPort');
+    const webServerBtn = document.getElementById('webServerBtn');
+
+    if (webServerInfo.isRunning) {
+      // Сервер запущен
+      statusDot.className = 'status-dot active';
+      statusText.setAttribute('data-i18n', 'web_server_status_running');
+      statusText.style.color = '#4CAF50';
+      statusText.style.fontWeight = '600';
+      webServerInfo_div.style.display = 'block';
+
+      // Получаем все сетевые адреса
+      const networkInterfaces = await window.electronAPI.getNetworkInterfaces();
+      const port = webServerInfo.port;
+
+      // Формируем список адресов
+      let urlsHtml = `<strong>Localhost:</strong> <a href="http://localhost:${port}" onclick="openWebInterfaceLink(event)" style="color: #4dabf7;">http://localhost:${port}</a><br>`;
+
+      if (networkInterfaces && networkInterfaces.length > 0) {
+        networkInterfaces.forEach((iface) => {
+          urlsHtml += `<strong>${iface.name}:</strong> <a href="http://${iface.address}:${port}" onclick="window.electronAPI.openExternalLink('http://${iface.address}:${port}')" style="color: #4dabf7;">http://${iface.address}:${port}</a><br>`;
+        });
+      }
+
+      urlElement.innerHTML = urlsHtml;
+      clientsElement.textContent = webServerInfo.connectedClients || 0;
+      toggleBtn.className = 'btn btn-error';
+      toggleBtnText.setAttribute('data-i18n', 'web_server_btn_stop');
+      openBtn.style.display = 'inline-block';
+      portInput.disabled = true;
+      if (webServerBtn) webServerBtn.classList.add('active');
+    } else {
+      // Сервер остановлен
+      statusDot.className = 'status-dot inactive';
+      statusText.setAttribute('data-i18n', 'web_server_status_stopped');
+      statusText.style.color = '#f44336';
+      statusText.style.fontWeight = '600';
+      webServerInfo_div.style.display = 'none';
+      toggleBtn.className = 'btn btn-success';
+      toggleBtnText.setAttribute('data-i18n', 'web_server_btn_start');
+      openBtn.style.display = 'none';
+      portInput.disabled = false;
+      if (webServerBtn) webServerBtn.classList.remove('active');
+    }
+
+    // Устанавливаем порт
+    if (webServerInfo.port) {
+      portInput.value = webServerInfo.port;
+    }
+
+    // Применяем переводы только к элементам web-сервера
+    const i18nElements = document.querySelectorAll('#webServerModal [data-i18n]');
+    i18nElements.forEach((element) => {
+      const key = element.getAttribute('data-i18n');
+      if (key && typeof t === 'function') {
+        const translation = t(key);
+        if (translation && translation !== key) {
+          element.textContent = translation;
+        }
+      }
+    });
+  } catch (error) {
+    console.error('Error updating web server status:', error);
+    addConsoleMessage(`❌ ${t('web_server_status_error')} ${error.message}`, 'error');
+  }
+}
+
+async function toggleWebServer() {
+  const toggleBtn = document.getElementById('webServerToggleBtn');
+  const toggleBtnText = document.getElementById('webServerToggleBtnText');
+
+  // Блокируем кнопку
+  toggleBtn.disabled = true;
+  const originalDataI18n = toggleBtnText.getAttribute('data-i18n');
+  toggleBtnText.setAttribute('data-i18n', 'web_server_btn_processing');
+  toggleBtnText.textContent = t('web_server_btn_processing'); // Применяем перевод
+
+  try {
+    if (webServerInfo && webServerInfo.isRunning) {
+      // Останавливаем сервер
+      const result = await window.electronAPI.stopWebServer();
+      if (result.success) {
+        addConsoleMessage(
+          '🛑 ' + t('web_server_stopped'),
+          'success',
+        );
+      } else {
+        addConsoleMessage(
+          '❌ ' + `${t('web_server_stop_error')} ${result.error}`,
+          'error',
+        );
+      }
+    } else {
+      // Запускаем сервер
+      const port = parseInt(document.getElementById('webServerPort').value) || 8000;
+      const result = await window.electronAPI.startWebServer(port);
+
+      if (result.success) {
+        addConsoleMessage(
+          `✅ ${t('web_server_started', { url: result.info.url })}`,
+          'success',
+        );
+      } else {
+        addConsoleMessage(
+          '❌ ' + `${t('web_server_start_error')} ${result.error}`,
+          'error',
+        );
+      }
+    }
+
+    // Обновляем статус (он сам обновит переводы)
+    await updateWebServerStatus();
+  } catch (error) {
+    console.error('Error toggling web server:', error);
+    addConsoleMessage(`❌ ${t('error')}: ${error.message}`, 'error');
+  } finally {
+    // Разблокируем кнопку
+    toggleBtn.disabled = false;
+  }
+}
+
+async function openWebInterfaceLink(event) {
+  if (event) {
+    event.preventDefault();
+  }
+
+  try {
+    const result = await window.electronAPI.openWebInterface();
+    if (result && result.success) {
+      addConsoleMessage(
+        '✅ ' + t('web_interface_opened'),
+        'success',
+      );
+    } else {
+      addConsoleMessage(
+        '❌ ' + t('web_server_not_running'),
+        'error',
+      );
+    }
+  } catch (error) {
+    console.error('Error opening web interface:', error);
+    addConsoleMessage(`❌ ${t('web_interface_open_error')} ${error.message}`, 'error');
+  }
+}
+
+let currentGuide = null;
+
+/** Встроенное руководство: webserver, tuya или homeassistant. */
+function openGuide(name) {
+  currentGuide = name;
+  renderGuide();
+  document.getElementById('guideModal').style.display = 'block';
+}
+
+function renderGuide() {
+  if (!currentGuide) return;
+  document.getElementById('guideTitle').textContent = t(`help_${currentGuide}_title`);
+  document.getElementById('guideContent').innerHTML = getGuideContent(currentGuide);
+}
+
+function closeGuide() {
+  document.getElementById('guideModal').style.display = 'none';
+}
+
+// Слушаем обновления статуса web-сервера от main процесса
+if (window.electronAPI && window.electronAPI.onWebServerStatus) {
+  window.electronAPI.onWebServerStatus((info) => {
+    webServerInfo = info;
+    const modal = document.getElementById('webServerModal');
+    if (modal && modal.style.display === 'flex') {
+      updateWebServerStatus();
+    }
+  });
+}
+
+function openClearAnalyticsModal() {
+  const modal = document.getElementById('clearAnalyticsModal');
+  if (modal) {
+    // Применяем переводы
+    updateClearAnalyticsModalTranslations();
+    modal.style.display = 'block';
+  }
+}
+
+function closeClearAnalyticsModal() {
+  const modal = document.getElementById('clearAnalyticsModal');
+  if (modal) modal.style.display = 'none';
+}
+
+async function confirmClearAnalytics() {
+  analytics.events = [];
+  await rewriteAnalyticsEvents();
+  clearStatusHistory();
+  await saveAnalytics();
+  addConsoleMessage('📈 ' + t('analytics_cleared'), 'warning');
+  closeClearAnalyticsModal();
+  // Обновляем вкладку аналитики если она открыта
+  const currentTab = document.querySelector('.analytics-card');
+  if (currentTab) {
+    setAnalyticsTab(currentAnalyticsTab); // Refresh current tab
+  }
+}
+
+async function clearPrinterAnalytics() {
+  const sel = document.getElementById('clearPrinterSelect');
+  if (!sel) return;
+
+  const printerId = sel.value;
+  const printer = printers.find((p) => String(p.id) === String(printerId));
+
+  if (!printer) return;
+
+  const confirmed = confirm(
+    t('clear_printer_confirm', { name: printer.name }),
+  );
+  if (!confirmed) return;
+
+  const beforeCount = analytics.events.length;
+  analytics.events = analytics.events.filter((e) => String(e.printerId) !== String(printerId));
+  await rewriteAnalyticsEvents();
+  const afterCount = analytics.events.length;
+  const removed = beforeCount - afterCount;
+
+  clearStatusHistory((id) => id !== String(printerId));
+
+  // Also clear wattage settings for this printer
+  if (analytics.wattageByPrinter[printerId]) {
+    delete analytics.wattageByPrinter[printerId];
+  }
+
+  await saveAnalytics();
+  addConsoleMessage(`🗑️ ${t('clear_printer_done', { count: removed, name: printer.name })}`, 'warning');
+
+  // Refresh analytics tab
+  setAnalyticsTab(currentAnalyticsTab);
+}
+
+async function clearOrphanedAnalytics() {
+  // Find current printer IDs
+  const currentPrinterIds = new Set(printers.map((p) => String(p.id)));
+
+  // Find orphaned events (events from deleted printers)
+  const orphanedEvents = analytics.events.filter(
+    (e) => !currentPrinterIds.has(String(e.printerId)),
+  );
+
+  if (orphanedEvents.length === 0) {
+    alert(t('orphaned_none'));
+    return;
+  }
+
+  // Count events by orphaned printer ID
+  const orphanedByPrinter = {};
+  orphanedEvents.forEach((e) => {
+    const pid = String(e.printerId);
+    if (!orphanedByPrinter[pid]) orphanedByPrinter[pid] = 0;
+    orphanedByPrinter[pid]++;
+  });
+
+  const orphanedPrinters = Object.keys(orphanedByPrinter);
+  const message =
+    `${t('orphaned_found', { events: orphanedEvents.length, printers: orphanedPrinters.length })}\n\n` +
+    orphanedPrinters
+      .map((pid) => t('orphaned_line', { id: pid.substring(0, 10), count: orphanedByPrinter[pid] }))
+      .join('\n') +
+    `\n\n${t('orphaned_confirm')}`;
+
+  const confirmed = confirm(message);
+  if (!confirmed) return;
+
+  const beforeCount = analytics.events.length;
+
+  // Keep only events from current printers
+  analytics.events = analytics.events.filter((e) => currentPrinterIds.has(String(e.printerId)));
+  await rewriteAnalyticsEvents();
+
+  clearStatusHistory((id) => currentPrinterIds.has(id));
+
+  // Clean up wattage settings for orphaned printers
+  Object.keys(analytics.wattageByPrinter).forEach((pid) => {
+    if (!currentPrinterIds.has(String(pid))) {
+      delete analytics.wattageByPrinter[pid];
+    }
+  });
+
+  const afterCount = analytics.events.length;
+  const removed = beforeCount - afterCount;
+
+  await saveAnalytics();
+  addConsoleMessage(`🧹 ${t('orphaned_done', { count: removed })}`, 'success');
+
+  // Refresh analytics tab
+  setAnalyticsTab(currentAnalyticsTab);
+}
+
+function updateClearAnalyticsModalTranslations() {
+  const title = document.getElementById('clearAnalyticsModalTitle');
+  const warning1 = document.getElementById('clearAnalyticsWarning1');
+  const warning2 = document.getElementById('clearAnalyticsWarning2');
+  const item1 = document.getElementById('clearAnalyticsItem1');
+  const item2 = document.getElementById('clearAnalyticsItem2');
+  const item3 = document.getElementById('clearAnalyticsItem3');
+  const item4 = document.getElementById('clearAnalyticsItem4');
+  const warning3 = document.getElementById('clearAnalyticsWarning3');
+  const confirm = document.getElementById('clearAnalyticsConfirm');
+  const yesBtn = document.getElementById('clearAnalyticsYesBtn');
+  const noBtn = document.getElementById('clearAnalyticsNoBtn');
+
+  if (title) title.innerHTML = t('clear_analytics_title');
+  if (warning1) warning1.textContent = t('clear_analytics_warning1');
+  if (warning2) warning2.textContent = t('clear_analytics_warning2');
+  if (item1) item1.textContent = t('clear_analytics_item1');
+  if (item2) item2.textContent = t('clear_analytics_item2');
+  if (item3) item3.textContent = t('clear_analytics_item3');
+  if (item4) item4.textContent = t('clear_analytics_item4');
+  if (warning3) warning3.textContent = t('clear_analytics_warning3');
+  if (confirm) confirm.textContent = t('clear_analytics_confirm');
+  if (yesBtn) yesBtn.textContent = t('clear_analytics_yes');
+  if (noBtn) noBtn.textContent = t('clear_analytics_no');
+}
+
+async function removePrinter(printerId, event) {
+  if (event) event.stopPropagation();
+
+  const printer = printers.find((p) => p.id === printerId);
+  if (!printer) return;
+
+  // Подтверждение удаления
+  const confirmMessage = `${t('confirm_delete_printer')} ${printer.name} (${printer.ip})?`;
+
+  // Показываем уведомление и сразу удаляем (без блокирующего диалога)
+  addConsoleMessage(`🗑️ ${confirmMessage}`, 'warning');
+
+  // Небольшая задержка для показа уведомления
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+
+  // Close WebSocket connections for Klipper printers
+  if (websocketConnections[printerId]) {
+    websocketConnections[printerId].close();
+    delete websocketConnections[printerId];
+  }
+
+  // Close MQTT connection for Bambu Lab printers
+  if (printer.type === 'bambu' && window.electronAPI && window.electronAPI.closeBambuConnection) {
+    try {
+      await window.electronAPI.closeBambuConnection(printerId);
+    } catch (error) {
+      console.error('Error closing Bambu connection:', error);
+    }
+  }
+
+  printers = printers.filter((p) => p.id !== printerId);
+  window.printers = printers; // Обновляем глобальную ссылку
+  await savePrintersToStorage();
+  sortPrinters();
+  updatePrintersDisplay();
+
+  // Убеждаемся, что поля в модальном окне добавления разблокированы
+  unlockAddPrinterFields();
+
+  addConsoleMessage(`🗑️ ${t('printer_removed')} ${printer.name}`, 'warning');
+}
+
+/**
+ * Удалить все принтеры (с подтверждением)
+ */
+async function deleteAllPrinters() {
+  if (printers.length === 0) {
+    tellUser(t('no_printers'));
+    return;
+  }
+
+  const confirmed = await askUser(t('confirm_delete_all'), {
+    detail: t('delete_all_detail', { count: printers.length }),
+    confirm: t('deleteAllBtnText'),
+  });
+  if (!confirmed) return;
+
+  if (IS_DEV) {
+    console.log(`[DeleteAll] Removing ${printers.length} printers`);
+  }
+
+  // Закрываем все WebSocket подключения
+  for (const printerId in websocketConnections) {
+    if (websocketConnections[printerId]) {
+      websocketConnections[printerId].close();
+      delete websocketConnections[printerId];
+    }
+  }
+
+  // Закрываем все MQTT подключения Bambu Lab
+  for (const printer of printers) {
+    if (printer.type === 'bambu' && window.electronAPI && window.electronAPI.closeBambuConnection) {
+      try {
+        await window.electronAPI.closeBambuConnection(printer.id);
+      } catch (error) {
+        console.error('Error closing Bambu connection:', error);
+      }
+    }
+  }
+
+  const deletedCount = printers.length;
+
+  // Очищаем массив принтеров
+  printers = [];
+  window.printers = printers; // Обновляем глобальную ссылку
+
+  // Очищаем аналитику
+  analytics.events = [];
+  await rewriteAnalyticsEvents();
+  clearStatusHistory();
+  analytics.wattageByPrinter = {};
+
+  // Сохраняем изменения
+  await savePrintersToStorage();
+  await saveAnalytics();
+
+  sortPrinters();
+  updatePrintersDisplay();
+  closeNetworkScanModal();
+
+  addConsoleMessage(
+    `🗑️ ${t('all_printers_deleted')} ${deletedCount}`,
+    'warning',
+  );
+
+  if (IS_DEV) {
+    console.log(`[DeleteAll] Successfully deleted ${deletedCount} printers`);
+  }
+}
+
+// ФУНКЦИЯ ДЛЯ ОТКРЫТИЯ ВЕБ-ИНТЕРФЕЙСА ПРИНТЕРА В ОКНЕ С ВКЛАДКАМИ
+async function openPrinterWebInterface(printerId) {
+  const printer = printers.find((p) => p.id === printerId);
+  if (!printer) return;
+
+  ensurePrinterType(printer);
+
+  try {
+    // Открываем окно вкладок для всех типов принтеров (Klipper и Bambu Lab)
+    if (window.electronAPI) {
+      const windowExists = await window.electronAPI.focusPrinterWindow(printerId);
+      if (!windowExists) {
+        await window.electronAPI.openPrinterWindow(printer);
+        const printerType = printer.type === 'bambu' ? 'Bambu Lab' : 'Klipper';
+        addConsoleMessage(
+          `🌐 ${t('web_interface_opening')} ${printer.name} (${printerType})`,
+          'info',
+        );
+      } else {
+        addConsoleMessage(`🔍 ${t('web_interface_opening')} ${printer.name}`, 'info');
+      }
+    } else {
+      const webPort = printer.webPort || '80';
+      const url = `http://${printer.ip}:${webPort}`;
+      window.open(url, '_blank');
+      addConsoleMessage(`🌐 ${t('web_interface_opening')} ${printer.name}`, 'info');
+    }
+  } catch (error) {
+    addConsoleMessage(`❌ ${t('web_interface_error')}: ${error.message}`, 'error');
+  }
+}
+
+// Передаёт в окно интерфейсов актуальные имена, адреса и пароли принтеров
+function syncPrinterTabs() {
+  const fields = [
+    'id',
+    'name',
+    'ip',
+    'type',
+    'port',
+    'webPort',
+    'accessCode',
+    'serialNumber',
+    'authUsername',
+    'authPassword',
+    'tuyaDeviceId',
+    'haEntityId',
+  ];
+  window.electronAPI.syncPrinterTabs(
+    printers.map((p) => Object.fromEntries(fields.map((field) => [field, p[field]]))),
+  );
+}
+
+// Кнопки над интерфейсом принтера (окно вкладок)
+async function handlePrinterTabAction(printerId, action, value) {
+  const printer = printers.find((p) => String(p.id) === printerId);
+  if (!printer) return;
+
+  switch (action) {
+    case 'edit':
+      return editPrinter(printer.id);
+    case 'test':
+      return testPrinterConnection(printer, true);
+    case 'sensors':
+      return openTempSensorsEditor(printer.id);
+    case 'remove':
+      return removePrinter(printer.id);
+    case 'power':
+      return togglePrinterPower(printer.id);
+    case 'power-status':
+      return updatePrinterPowerStatus(printer.id);
+    case 'web-port':
+      printer.webPort = String(value);
+      return savePrintersToStorage();
+  }
+}
+
+// Окно «О программе»
+async function openAboutModal() {
+  const version = await window.electronAPI.getAppVersion();
+  const text = {
+    aboutTitle: t('about_title'),
+    aboutVersion: `3D Printer Control Panel ${version}`,
+    aboutModified: t('about_modified'),
+    aboutOriginal: t('about_original'),
+    aboutDonationware: t('about_donationware'),
+    aboutSupport: t('about_support'),
+    aboutClose: t('close'),
+  };
+  for (const [id, value] of Object.entries(text)) document.getElementById(id).textContent = value;
+  document.getElementById('aboutModal').style.display = 'block';
+}
+
+function closeAboutModal() {
+  document.getElementById('aboutModal').style.display = 'none';
+}
+
+let soundPlayingUntil = 0;
+
+// Функция для воспроизведения звука завершения (Windows XP)
+function playCompletionSound() {
+  const audio = document.getElementById('completionSound');
+  // Событие сразу у многих принтеров — один сигнал
+  if (Date.now() < soundPlayingUntil) return;
+  soundPlayingUntil = Date.now() + 1500;
+  if (audio) {
+    console.log('🔊 Audio element found, playing sound...');
+
+    let playCount = 0;
+
+    function play() {
+      if (playCount < 3) {
+        console.log(`🔊 Playing sound ${playCount + 1}/3`);
+        audio.currentTime = 0;
+        audio
+          .play()
+          .then(() => {
+            console.log('✅ Sound played successfully');
+          })
+          .catch((e) => {
+            console.log('❌ Audio play failed:', e);
+            console.log('🔊 Audio source:', audio.src);
+          });
+        playCount++;
+        setTimeout(play, 500);
+      }
+    }
+
+    play();
+  } else {
+    console.log('❌ Audio element not found!');
+  }
+}
+
+// Функция для обновления счетчика принтеров
+function updatePrintersCounter() {
+  const counts = {
+    printing: 0,
+    offline: 0,
+    ready: 0,
+    paused: 0,
+    error: 0,
+  };
+
+  printers.forEach((printer) => {
+    // Печать закончена — принтер свободен; снята ли деталь, он не знает
+    const status = printer.status === 'complete' ? 'ready' : printer.status;
+    if (counts.hasOwnProperty(status)) {
+      counts[status]++;
+    }
+  });
+
+  const printingElement = document.getElementById('count-printing');
+  const offlineElement = document.getElementById('count-offline');
+  const readyElement = document.getElementById('count-ready');
+  const pausedElement = document.getElementById('count-paused');
+  const errorElement = document.getElementById('count-error');
+
+  if (printingElement) printingElement.textContent = counts.printing;
+  if (offlineElement) offlineElement.textContent = counts.offline;
+
+  if (readyElement) readyElement.textContent = counts.ready;
+  if (pausedElement) pausedElement.textContent = counts.paused;
+  if (errorElement) errorElement.textContent = counts.error;
+
+  checkStatusChanges();
+}
+
+// Функция для проверки изменений статусов и воспроизведения звуков
+function checkStatusChanges() {
+  printers.forEach((printer) => {
+    recordPrinterStatus(printer);
+    const previousStatus = previousStatuses[printer.id];
+    const currentStatus = printer.status;
+
+    if (previousStatus !== currentStatus) {
+      // Track analytics event
+      if (previousStatus) {
+        trackStatusTransition(printer.id, previousStatus, currentStatus);
+      }
+      let event = '';
+      let message = '';
+
+      switch (currentStatus) {
+        case 'complete':
+          event = t('event_print_complete');
+          message = t('complete_state');
+          playCompletionSound();
+          break;
+        case 'error':
+          event = t('event_print_error');
+          message = t('error_state');
+          playCompletionSound();
+          break;
+        case 'paused':
+          event = t('event_print_paused');
+          message = t('paused_state');
+          playCompletionSound();
+          break;
+        case 'offline':
+          if (previousStatus && previousStatus !== 'offline') {
+            event = t('event_printer_offline');
+            message = t('printer_offline');
+          }
+          break;
+        case 'ready':
+        case 'printing':
+          if (previousStatus === 'offline') {
+            event = t('event_printer_online');
+            message = `${t('printer')} ${printer.status === 'printing' ? t('printing_state') : t('ready_state')}`;
+          }
+          break;
+      }
+
+      if (event && message) {
+        sendEventNotification(printer, event, message);
+        addConsoleMessage(`🔔 ${printer.name}: ${message}`, 'warning');
+      }
+    }
+
+    previousStatuses[printer.id] = currentStatus;
+  });
+}
+
+// ============================================================================
+// 5. ANALYTICS SYSTEM
+// ============================================================================
+
+// 5.1. Event Tracking
+
+function trackStatusTransition(printerId, fromStatus, toStatus) {
+  // Ensure printerId is always a string for consistent comparison
+  const printerIdStr = String(printerId);
+  const ev = { printerId: printerIdStr, ts: Date.now(), from: fromStatus, to: toStatus };
+  analytics.events.push(ev);
+  queueEventLog('analyticsEvents', ev);
+
+  // Проверяем на новые события неэффективности
+  checkForNewInefficiency(printerIdStr);
+}
+
+// 5.3. Inefficiency Detection
+
+// Build inefficiency periods based on rules:
+// Efficient if gaps between printing < 10m and any pause < 7m
+function findInefficiencyPeriods(printerId, since, until) {
+  const MAX_GAP = 10 * 60 * 1000;
+  const MAX_PAUSE = 7 * 60 * 1000;
+
+  // Каждый принтер отдельно: простой одного не заканчивается, когда начал печатать другой
+  const groups = groupAnalyticsEvents(printerId, since, until);
+  return [...groups.values()]
+    .flatMap((events) => findPrinterInefficiency(events, MAX_GAP, MAX_PAUSE))
+    .sort((a, b) => a.from - b.from);
+}
+
+function findPrinterInefficiency(events, MAX_GAP, MAX_PAUSE) {
+  const periods = [];
+  let lastPrintEnd = null;
+  let lastPauseStart = null;
+
+  // Helper: check if printer was offline during period
+  const wasOfflineDuring = (from, to) => {
+    return events.some((e) => e.to === 'offline' && e.ts >= from && e.ts <= to);
+  };
+
+  // infer from transitions
+  for (const e of events) {
+    if (e.to === 'printing') {
+      if (lastPrintEnd && e.ts - lastPrintEnd > MAX_GAP) {
+        // НЕ считаем gap неэффективностью если принтер был offline
+        const hadOffline = wasOfflineDuring(lastPrintEnd, e.ts);
+        if (!hadOffline) {
+          // Проверяем, не существует ли уже такой период
+          const isDuplicate = periods.some(
+            (p) => p.type === 'gap' && p.from === lastPrintEnd && p.to === e.ts,
+          );
+          if (!isDuplicate) {
+            periods.push({
+              type: 'gap',
+              from: lastPrintEnd,
+              to: e.ts,
+              duration: e.ts - lastPrintEnd,
+              reason: getSavedReason(lastPrintEnd, e.ts),
+              printerId: e.printerId,
+            });
+          }
+        } else {
+          console.log(
+            `Skipping gap as inefficiency (printer was offline): ${new Date(lastPrintEnd).toLocaleString()} - ${new Date(e.ts).toLocaleString()}`,
+          );
+        }
+        // Обновляем lastPrintEnd чтобы следующие события не создавали дубликаты
+        lastPrintEnd = e.ts;
+      }
+      lastPauseStart = null;
+    }
+    if (e.to === 'paused') {
+      lastPauseStart = e.ts;
+    }
+    if (e.from === 'paused' && lastPauseStart) {
+      const dur = e.ts - lastPauseStart;
+      if (dur > MAX_PAUSE) {
+        // НЕ считаем паузу неэффективностью если принтер ушел в offline
+        const hadOffline = wasOfflineDuring(lastPauseStart, e.ts);
+        if (!hadOffline) {
+          // Проверяем, не существует ли уже такой период
+          const isDuplicate = periods.some(
+            (p) => p.type === 'pause' && p.from === lastPauseStart && p.to === e.ts,
+          );
+          if (!isDuplicate) {
+            periods.push({
+              type: 'pause',
+              from: lastPauseStart,
+              to: e.ts,
+              duration: dur,
+              reason: getSavedReason(lastPauseStart, e.ts),
+              printerId: e.printerId,
+            });
+          }
+        } else {
+          console.log(
+            `Skipping pause as inefficiency (printer went offline): ${new Date(lastPauseStart).toLocaleString()} - ${new Date(e.ts).toLocaleString()}`,
+          );
+        }
+      }
+      lastPauseStart = null;
+    }
+    if (e.from === 'printing') {
+      lastPrintEnd = e.ts;
+    }
+  }
+  return periods;
+}
+
+function getSavedReason(from, to) {
+  const key = `ineff:${from}:${to}`;
+  return analytics[key];
+}
+
+function saveReason(from, to, text) {
+  const key = `ineff:${from}:${to}`;
+  const oldReason = analytics[key];
+  analytics[key] = text;
+  saveAnalytics();
+
+  // Отправляем уведомление если причина была добавлена или изменена
+  if (text && text.trim() && text !== oldReason) {
+    sendInefficiencyReasonNotification(from, to, text);
+  }
+}
+
+// Проверка на новые события неэффективности
+function checkForNewInefficiency(printerId) {
+  if (!telegramConfig.enabled || !telegramConfig.notifications.inefficiency) {
+    return;
+  }
+
+  const now = Date.now();
+  const since = now - 24 * 60 * 60 * 1000; // последние 24 часа
+  const periods = findInefficiencyPeriods(printerId, since, now);
+
+  // Ensure lastInefficiencyCheck exists
+  if (!analytics.lastInefficiencyCheck) {
+    analytics.lastInefficiencyCheck = {};
+  }
+
+  // Проверяем каждый период
+  periods.forEach((period) => {
+    const periodKey = `${period.printerId}:${period.from}:${period.to}`;
+
+    // Если этот период еще не был отправлен
+    if (!analytics.lastInefficiencyCheck[periodKey]) {
+      analytics.lastInefficiencyCheck[periodKey] = Date.now(); // Save timestamp when notification was sent
+      saveAnalytics(); // Persist the change
+
+      const printer = printers.find((p) => p.id === period.printerId);
+      if (printer) {
+        sendInefficiencyNotification(printer, period);
+      }
+    }
+  });
+}
+
+// Отправка уведомления о событии неэффективности
+function sendInefficiencyNotification(printer, period) {
+  if (!telegramConfig.enabled || !telegramConfig.notifications.inefficiency) {
+    return;
+  }
+
+  // Фильтрация по типу периода согласно настройкам
+  if (period.type === 'gap' && telegramConfig.notifications.inefficiencyGaps === false) {
+    return;
+  }
+  if (period.type === 'pause' && telegramConfig.notifications.inefficiencyPauses === false) {
+    return;
+  }
+
+  const type = period.type === 'gap' ? t('inefficiency_gap') : t('inefficiency_pause');
+  const duration = formatDuration(period.duration);
+  const from = new Date(period.from).toLocaleString();
+  const to = new Date(period.to).toLocaleString();
+
+  const notification = {
+    printerName: printer.name,
+    printerIP: printer.ip,
+    event: t('inefficiency_notification_event'),
+    message: `${t('inefficiency_type')}: ${type}\n${t('inefficiency_duration')}: ${duration}\n${t('inefficiency_start')}: ${from}\n${t('inefficiency_end')}: ${to}`,
+  };
+
+  sendTelegramNotification(notification);
+}
+
+// Отправка уведомления о сохранении причины неэффективности
+function sendInefficiencyReasonNotification(from, to, reason) {
+  if (!telegramConfig.enabled || !telegramConfig.notifications.inefficiencyReason) {
+    return;
+  }
+
+  // Находим период и принтер
+  const periods = findInefficiencyPeriods('all', from - 1000, to + 1000);
+  const period = periods.find((p) => p.from === from && p.to === to);
+
+  if (period) {
+    // Учитываем фильтры по типам периодов
+    if (period.type === 'gap' && telegramConfig.notifications.inefficiencyGaps === false) {
+      return;
+    }
+    if (period.type === 'pause' && telegramConfig.notifications.inefficiencyPauses === false) {
+      return;
+    }
+
+    const printer = printers.find((p) => p.id === period.printerId);
+    if (printer) {
+      const type = period.type === 'gap' ? t('inefficiency_gap') : t('inefficiency_pause');
+      const duration = formatDuration(period.duration);
+      const fromStr = new Date(from).toLocaleString();
+      const toStr = new Date(to).toLocaleString();
+
+      const notification = {
+        printerName: printer.name,
+        printerIP: printer.ip,
+        event: t('operator_report_event'),
+        message: `${t('inefficiency_type')}: ${type}\n${t('inefficiency_duration')}: ${duration}\n${t('inefficiency_period')}: ${fromStr} - ${toStr}\n${t('inefficiency_reason')}: ${reason}`,
+      };
+
+      sendTelegramNotification(notification);
+    }
+  }
+}
+
+function renderInefficiencyList(list, periods) {
+  if (periods.length === 0) {
+    list.innerHTML = `<div class="analytics-card analytics-empty">🎉 ${t('no_inefficiency')}</div>`;
+    return;
+  }
+  list.replaceChildren();
+  appendInParts(list, periods, (period) =>
+    list.insertAdjacentHTML('beforeend', renderInefficiencyCard(period)),
+  );
+}
+
+/**
+ * Длинный список показывает частями: следующая добавляется, когда до неё долистали.
+ * @param {Element} parent
+ * @param {Array} items
+ * @param {Function} append - добавляет в parent один элемент списка
+ */
+function appendInParts(parent, items, append) {
+  const PART = 30;
+  let count = 0;
+  const end = document.createElement('div'); // отметка в конце показанного
+  end.style.height = '1px';
+  const addPart = () => {
+    end.remove();
+    items.slice(count, count + PART).forEach(append);
+    count += PART;
+    if (count >= items.length) return;
+    parent.append(end);
+    // Новое наблюдение сработает и тогда, когда отметка осталась на экране
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      addPart();
+    });
+    observer.observe(end);
+  };
+  addPart();
+}
+
+function renderInefficiencyCard(p) {
+  const from = new Date(p.from).toLocaleString();
+  const to = new Date(p.to).toLocaleString();
+  const dur = formatDuration(p.duration);
+  const reason = p.reason || '';
+  const hasComment = reason.trim().length > 0;
+  const printer = printers.find((pr) => pr.id === p.printerId);
+  const printerName = printer ? printer.name : t('unknown_printer');
+
+  // Статус и цвета
+  const statusBg = hasComment ? '#2ecc71' : '#f39c12';
+  const statusText = hasComment ? t('ineff_status_has_comment') : t('ineff_status_no_comment');
+  const statusIcon = hasComment ? '✅' : '📝';
+
+  // Превью комментария
+  const commentPreview = hasComment
+    ? reason.length > 80
+      ? reason.substring(0, 80) + '...'
+      : reason
+    : '';
+
+  // Тип события
+  const typeText = p.type === 'gap' ? t('ineff_type_gap') : t('ineff_type_pause');
+  const typeIcon = p.type === 'gap' ? '⏸️' : '⏯️';
+
+  return `
+            <div class="analytics-card" style="position: relative; cursor: pointer; transition: all 0.3s ease; border-left: 4px solid ${statusBg};" 
+                 onclick="openInefficiencyCommentModal(${p.from}, ${p.to}, '${p.printerId}', '${p.type}')"
+                 onmouseenter="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 4px 12px rgba(0,212,255,0.3)';"
+                 onmouseleave="this.style.transform='translateY(0)'; this.style.boxShadow='';">
+                
+                <!-- Статус бейдж -->
+                <div style="position: absolute; top: 15px; right: 15px; background: ${statusBg}; color: #fff; padding: 5px 12px; border-radius: 15px; font-size: 12px; font-weight: bold;">
+                    ${statusIcon} ${statusText}
+                </div>
+                
+                <!-- Заголовок -->
+                <h4 style="margin-bottom: 15px; color: #00d4ff; font-size: 16px; padding-right: 140px;">
+                    🖨️ ${printerName}
+                </h4>
+                
+                <!-- Информация -->
+                <div style="display: grid; grid-template-columns: auto 1fr; gap: 10px 20px; margin-bottom: 15px; font-size: 14px;">
+                    <div style="color: #888; font-weight: 500;">${t('ineff_comment_type_label')}</div>
+                    <div style="color: #fff;">${typeIcon} ${typeText}</div>
+                    
+                    <div style="color: #888; font-weight: 500;">${t('ineff_comment_duration_label')}</div>
+                    <div style="color: #fff; font-weight: bold;">${dur}</div>
+                    
+                    <div style="color: #888; font-weight: 500;">${t('ineff_comment_period')}</div>
+                    <div style="color: #aaa; font-size: 13px;">${from} — ${to}</div>
+                </div>
+                
+                <!-- Превью комментария или кнопка -->
+                ${
+                  hasComment
+                    ? `
+                    <div style="background: #2a2a2a; padding: 12px; border-radius: 6px; border-left: 3px solid #2ecc71; margin-top: 15px;">
+                        <div style="color: #888; font-size: 12px; margin-bottom: 5px; font-weight: 500;">📝 ${t('reason')}:</div>
+                        <div style="color: #ddd; line-height: 1.5; font-size: 14px;">${commentPreview}</div>
+                    </div>
+                    <div style="margin-top: 10px; text-align: right; font-size: 12px; color: #00d4ff;">
+                        👁️ ${t('ineff_btn_view_comment')} / ${t('ineff_btn_edit_comment')} →
+                    </div>
+                `
+                    : `
+                    <div style="text-align: center; margin-top: 15px; padding: 12px; background: rgba(243, 156, 18, 0.1); border-radius: 6px;">
+                        <div style="color: #f39c12; font-size: 14px; margin-bottom: 8px;">
+                            📝 ${t('ineff_status_no_comment')}
+                        </div>
+                        <div style="color: #888; font-size: 12px;">
+                            ${t('ineff_btn_add_comment')} →
+                        </div>
+                    </div>
+                `
+                }
+            </div>`;
+}
+
+// Переменная для хранения текущего периода неэффективности в модальном окне
+let currentIneffPeriod = null;
+
+function openInefficiencyCommentModal(from, to, printerId, type) {
+  const modal = document.getElementById('inefficiencyCommentModal');
+  if (!modal) return;
+
+  // Сохраняем данные текущего периода
+  currentIneffPeriod = { from, to, printerId, type };
+
+  // Получаем данные
+  const printer = printers.find((p) => p.id === printerId);
+  const printerName = printer ? printer.name : t('unknown_printer');
+  const fromDate = new Date(from).toLocaleString();
+  const toDate = new Date(to).toLocaleString();
+  const duration = formatDuration(to - from);
+  const typeText = type === 'gap' ? t('ineff_type_gap') : t('ineff_type_pause');
+  const existingReason = getSavedReason(from, to) || '';
+  const hasComment = existingReason.trim().length > 0;
+
+  // Обновляем заголовок
+  const title = document.getElementById('ineffCommentModalTitle');
+  if (title) {
+    title.textContent = hasComment
+      ? t('ineff_comment_modal_title_edit')
+      : t('ineff_comment_modal_title_add');
+  }
+
+  // Заполняем данные
+  const printerNameEl = document.getElementById('ineffCommentPrinterName');
+  const typeEl = document.getElementById('ineffCommentType');
+  const durationEl = document.getElementById('ineffCommentDuration');
+  const periodEl = document.getElementById('ineffCommentPeriod');
+  const textarea = document.getElementById('ineffCommentTextarea');
+  const deleteBtn = document.getElementById('ineffCommentDeleteBtn');
+
+  if (printerNameEl) printerNameEl.textContent = printerName;
+  if (typeEl) typeEl.textContent = typeText;
+  if (durationEl) durationEl.textContent = duration;
+  if (periodEl) periodEl.textContent = `${fromDate} — ${toDate}`;
+  if (textarea) textarea.value = existingReason;
+
+  // Показываем/скрываем кнопку удаления
+  if (deleteBtn) {
+    deleteBtn.style.display = hasComment ? 'inline-block' : 'none';
+  }
+
+  // Применяем переводы
+  updateInefficiencyCommentModalTranslations();
+
+  // Показываем модальное окно
+  modal.style.display = 'block';
+
+  // Фокусируемся на textarea
+  if (textarea) {
+    setTimeout(() => textarea.focus(), 100);
+  }
+}
+
+function closeInefficiencyCommentModal() {
+  const modal = document.getElementById('inefficiencyCommentModal');
+  if (modal) {
+    modal.style.display = 'none';
+    currentIneffPeriod = null;
+  }
+}
+
+async function saveInefficiencyComment() {
+  if (!currentIneffPeriod) return;
+
+  const textarea = document.getElementById('ineffCommentTextarea');
+  const text = textarea ? textarea.value.trim() : '';
+
+  const { from, to } = currentIneffPeriod;
+
+  // Сохраняем причину
+  saveReason(from, to, text);
+
+  // Показываем сообщение
+  addConsoleMessage(`📈 ${t('ineff_comment_saved')}`, 'info');
+
+  // Закрываем модальное окно
+  closeInefficiencyCommentModal();
+
+  // Обновляем вкладку неэффективности
+  const printerId = document.getElementById('analyticsPrinter')?.value || 'all';
+  const period = document.getElementById('analyticsPeriod')?.value;
+  const custom = getCustomRangeIfAny();
+  renderInefficiency(printerId, custom);
+  bindInefficiencyHandlers();
+}
+
+async function deleteInefficiencyComment() {
+  if (!currentIneffPeriod) return;
+
+  const { from, to } = currentIneffPeriod;
+
+  // Удаляем причину (сохраняем пустую строку)
+  saveReason(from, to, '');
+
+  // Показываем сообщение
+  addConsoleMessage(`📈 ${t('ineff_comment_deleted')}`, 'warning');
+
+  // Закрываем модальное окно
+  closeInefficiencyCommentModal();
+
+  // Обновляем вкладку неэффективности
+  const printerId = document.getElementById('analyticsPrinter')?.value || 'all';
+  const period = document.getElementById('analyticsPeriod')?.value;
+  const custom = getCustomRangeIfAny();
+  renderInefficiency(printerId, custom);
+  bindInefficiencyHandlers();
+}
+
+function updateInefficiencyCommentModalTranslations() {
+  const typeLabel = document.getElementById('ineffCommentTypeLabel');
+  const durationLabel = document.getElementById('ineffCommentDurationLabel');
+  const label = document.getElementById('ineffCommentLabel');
+  const textarea = document.getElementById('ineffCommentTextarea');
+  const hint = document.getElementById('ineffCommentHint');
+  const saveBtn = document.getElementById('ineffCommentSaveBtn');
+  const deleteText = document.getElementById('ineffCommentDeleteText');
+  const cancelBtn = document.getElementById('ineffCommentCancelBtn');
+
+  if (typeLabel) typeLabel.textContent = t('ineff_comment_type_label');
+  if (durationLabel) durationLabel.textContent = t('ineff_comment_duration_label');
+  if (label) label.textContent = t('ineff_comment_label');
+  if (textarea) textarea.placeholder = t('ineff_comment_placeholder');
+  if (hint) hint.innerHTML = t('ineff_comment_hint');
+  if (saveBtn) saveBtn.textContent = t('ineff_comment_save');
+  if (deleteText) deleteText.textContent = t('ineff_comment_delete');
+  if (cancelBtn) cancelBtn.textContent = t('ineff_comment_cancel');
+}
+
+function bindInefficiencyHandlers() {
+  // Эта функция теперь пустая, т.к. обработчики теперь в onclick карточек
+  // Оставляем её для совместимости
+}
+
+function renderInefficiency(printerId, custom) {
+  let since = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  if (custom) since = custom.from;
+  const until = custom ? custom.to : Date.now();
+  const periods = findInefficiencyPeriods(printerId, since, until);
+
+  // Aggregate by day with separate Gap and Pause durations
+  const byDay = {};
+  periods.forEach((p) => {
+    const day = getLocalDateString(p.from); // Fixed: use local time instead of UTC
+    if (!byDay[day]) {
+      byDay[day] = { gapMinutes: 0, pauseMinutes: 0 };
+    }
+    const durationMinutes = p.duration / (60 * 1000);
+    if (p.type === 'gap') {
+      byDay[day].gapMinutes += durationMinutes;
+    } else if (p.type === 'pause') {
+      byDay[day].pauseMinutes += durationMinutes;
+    }
+  });
+
+  const series = Object.keys(byDay)
+    .sort()
+    .map((day) => ({
+      day,
+      gapMinutes: byDay[day].gapMinutes,
+      pauseMinutes: byDay[day].pauseMinutes,
+    }));
+
+  drawIneffMarkers('ineffChart', series);
+  const list = document.getElementById('ineffList');
+  if (list) renderInefficiencyList(list, periods);
+}
+
+function drawIneffMarkers(canvasId, series) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+
+  destroyChart(canvasId);
+
+  if (!series || series.length === 0) {
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#666';
+    ctx.font = '14px sans-serif';
+    ctx.fillText(t('no_inefficiency'), 10, 20);
+    return;
+  }
+
+  const labels = series.map((s) => {
+    const date = new Date(s.day);
+    return date.toLocaleDateString(currentLang, { month: 'short', day: 'numeric' });
+  });
+
+  const gapData = series.map((s) => (s.gapMinutes || 0).toFixed(1));
+  const pauseData = series.map((s) => (s.pauseMinutes || 0).toFixed(1));
+
+  chartInstances[canvasId] = new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          label: t('ineff_type_gap'),
+          data: gapData,
+          backgroundColor: 'rgba(231, 76, 60, 0.7)',
+          borderColor: 'rgba(231, 76, 60, 1)',
+          borderWidth: 2,
+          borderRadius: 4,
+          maxBarThickness: 50, // Limit bar width
+        },
+        {
+          label: t('ineff_type_pause'),
+          data: pauseData,
+          backgroundColor: 'rgba(230, 126, 34, 0.7)',
+          borderColor: 'rgba(230, 126, 34, 1)',
+          borderWidth: 2,
+          borderRadius: 4,
+          maxBarThickness: 50, // Limit bar width
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          display: true,
+          labels: { color: '#ccc', font: { size: 12 } },
+        },
+        tooltip: {
+          backgroundColor: 'rgba(0, 0, 0, 0.8)',
+          titleColor: '#fff',
+          bodyColor: '#fff',
+          borderColor: '#e74c3c',
+          borderWidth: 1,
+          callbacks: {
+            label: function (context) {
+              const hours = Math.floor(context.parsed.y / 60);
+              const mins = Math.round(context.parsed.y % 60);
+              return `${context.dataset.label}: ${hours} ${t('time_h')} ${mins} ${t('time_m')}`;
+            },
+          },
+        },
+      },
+      scales: {
+        y: {
+          stacked: true,
+          beginAtZero: true,
+          ticks: {
+            color: '#888',
+            font: { size: 11 },
+            callback: function (value) {
+              return Math.round(value) + ' min';
+            },
+          },
+          grid: { color: 'rgba(255, 255, 255, 0.1)' },
+        },
+        x: {
+          stacked: true,
+          ticks: { color: '#888', font: { size: 11 }, maxRotation: 45, minRotation: 0 },
+          grid: { display: false },
+        },
+      },
+      // Control bar sizing
+      categoryPercentage: 0.8,
+      barPercentage: 0.7,
+    },
+  });
+}
+
+// ============================================================================
+// 4. PRINTER CONNECTIONS
+// ============================================================================
+
+// 4.1. Connection Testing
+
+// Проверка совместимости старых принтеров (добавлен type если его нет)
+function ensurePrinterType(printer) {
+  if (!printer.type) {
+    // Если есть port - значит это Klipper
+    printer.type = printer.port ? 'klipper' : 'klipper';
+  }
+  return printer.type;
+}
+
+async function testPrinterConnection(printer, isManualCheck = false) {
+  ensurePrinterType(printer);
+
+
+  if (printer.type === 'bambu') {
+    return await testBambuLabConnection(printer, isManualCheck);
+  } else {
+    return await testKlipperConnection(printer, isManualCheck);
+  }
+}
+
+// 4.3. Bambu Lab Integration
+
+// Тестирование подключения к Bambu Lab принтеру
+async function testBambuLabConnection(printer, isManualCheck = false) {
+  if (!isManualCheck) {
+    const dueAt = nextRetryAt[printer.id] || 0;
+    if (Date.now() < dueAt) {
+      return;
+    }
+  }
+
+  // Проверяем, что у принтера есть необходимые данные для подключения
+  if (!printer.accessCode || !printer.serialNumber) {
+    if (isManualCheck) {
+      addConsoleMessage(
+        `⚠️ ${printer.name} - ${t('bambu_missing_credentials')}`,
+        'warning',
+      );
+    }
+    printer.status = 'offline';
+    printer.connectionType = null;
+    printer.requiresAuth = false; // Сбрасываем флаг при отключении
+    updatePrinterDisplay(printer);
+    debouncedUpdatePrintersCounter();
+    return false;
+  }
+
+  addConsoleMessage(`🔍 ${t('testing_connection')} ${printer.name}... (Bambu Lab)`, 'info');
+
+  try {
+    // Test connection via main process (MQTT)
+    addConsoleMessage(`ℹ️ ${printer.name} - ${t('mqtt_connecting')}`, 'info');
+
+    const result = await window.electronAPI.testBambuConnection({
+      id: printer.id,
+      name: printer.name,
+      ip: printer.ip,
+      accessCode: printer.accessCode,
+      serialNumber: printer.serialNumber,
+      type: 'bambu',
+      preferredProtocol: printer.preferredProtocol,
+    });
+
+    if (result.success) {
+      printer.status = result.status === 'offline' ? 'ready' : result.status;
+      printer.connectionType = `MQTT (${result.protocol.toUpperCase()})`;
+      printer.lastUpdate = new Date();
+      const protocolChanged = printer.preferredProtocol !== result.protocol;
+      printer.preferredProtocol = result.protocol;
+
+      // Update printer data
+      if (result.data) {
+        printer.data = result.data;
+      }
+
+      if (protocolChanged) savePrintersToStorage();
+
+      connectionRetries[printer.id] = 0;
+      retryAttempts[printer.id] = 0;
+      nextRetryAt[printer.id] = 0;
+
+      addConsoleMessage(
+        `✅ ${printer.name} - ${t('mqtt_success')} (${result.protocol.toUpperCase()})`,
+        'info',
+      );
+      updatePrinterDisplay(printer);
+      debouncedSortPrinters();
+      debouncedUpdatePrintersCounter();
+
+      return true;
+    } else {
+      throw new Error(result.error || 'Connection failed');
+    }
+  } catch (error) {
+    printer.status = 'offline';
+    printer.connectionType = null;
+    printer.requiresAuth = false; // Сбрасываем флаг при отключении
+
+    if (!isManualCheck) {
+      connectionRetries[printer.id] = (connectionRetries[printer.id] || 0) + 1;
+      retryAttempts[printer.id] = (retryAttempts[printer.id] || 0) + 1;
+      const delay = getBackoffDelayMs(retryAttempts[printer.id]);
+      nextRetryAt[printer.id] = Date.now() + delay;
+    }
+
+    addConsoleMessage(`❌ ${printer.name} - ${error.message || t('mqtt_failed')}`, 'error');
+    printer.lastUpdate = new Date();
+    updatePrinterDisplay(printer);
+    debouncedSortPrinters();
+    debouncedUpdatePrintersCounter();
+    return false;
+  }
+}
+
+// Обработка обновлений данных от Bambu Lab принтера
+async function handleBambuPrinterUpdate(updateData) {
+  const printer = printers.find((p) => p.id === updateData.id);
+  if (!printer) return;
+
+  // Update printer data
+  printer.data = updateData.data;
+  printer.status = updateData.status;
+  printer.lastUpdate = new Date(updateData.lastUpdate);
+
+  // Update display
+  updatePrinterDisplay(printer);
+  debouncedSortPrinters();
+  debouncedUpdatePrintersCounter();
+
+  // Send data to Bambu interface if window is open
+  await sendPrinterDataToBambuInterface(printer.id);
+}
+
+// 4.2. Klipper Integration
+
+// Тестирование подключения к Klipper принтеру
+async function testKlipperConnection(printer, isManualCheck = false) {
+  if (!isManualCheck) {
+    const dueAt = nextRetryAt[printer.id] || 0;
+    if (Date.now() < dueAt) {
+      return;
+    }
+  }
+
+  addConsoleMessage(`🔍 ${t('testing_connection')} ${printer.name}...`, 'info');
+
+  let httpSuccess = false;
+  let websocketSuccess = false;
+  let statusKnown = false;
+
+  try {
+    if (isManualCheck) allowKlipperLoginRetry(printer);
+    const response = await klipperFetch(printer, '/printer/info', {
+      headers: { Accept: 'application/json' },
+      timeout: CONFIG.CONNECTION_TIMEOUT,
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+
+      if (data.result) {
+        deepMerge(printer.data, { info: data.result });
+      }
+
+      printer.connectionType = 'HTTP';
+      printer.lastUpdate = new Date();
+      printer.requiresAuth = false; // Сбрасываем флаг при успешном подключении
+      printer.hasConnectedWithoutAuth = !printer.authToken;
+      httpSuccess = true;
+
+      addConsoleMessage(`✅ ${printer.name} - ${t('http_success')}`, 'info');
+      statusKnown = await getPrinterObjects(printer);
+    } else if (response.status === 401 || response.status === 403) {
+      // Логина и пароля нет либо принтер их не принял
+      const reason = printer.authRejected ? 'klipper_auth_failed' : 'klipper_auth_desc';
+      addConsoleMessage(`🔐 ${printer.name} - ${t(reason)}`, 'warning');
+      if (isManualCheck) openKlipperAuthModal(printer);
+      throw new Error(`HTTP ${response.status} (auth required)`);
+    } else {
+      throw new Error(`HTTP ${response.status}`);
+    }
+  } catch (error) {
+    httpSuccess = false;
+    if (!isManualCheck) {
+      connectionRetries[printer.id] = (connectionRetries[printer.id] || 0) + 1;
+      retryAttempts[printer.id] = (retryAttempts[printer.id] || 0) + 1;
+      const delay = getBackoffDelayMs(retryAttempts[printer.id]);
+      nextRetryAt[printer.id] = Date.now() + delay;
+    }
+  }
+
+  if (httpSuccess) {
+    try {
+      await setupWebSocketConnection(printer);
+      websocketSuccess = true;
+      addConsoleMessage(`✅ ${printer.name} - ${t('websocket_success')}`, 'info');
+    } catch (error) {
+      websocketSuccess = false;
+      addConsoleMessage(
+        `⚠️ ${printer.name} - ${t('websocket_failed')}, ${t('using_http_polling')}`,
+        'warning',
+      );
+    }
+  }
+
+  if (httpSuccess) {
+    // Состояние уже получено от принтера: не затираем «печатает» статусом «свободен»
+    if (!statusKnown) printer.status = 'ready';
+    connectionRetries[printer.id] = 0;
+    retryAttempts[printer.id] = 0;
+    nextRetryAt[printer.id] = 0;
+  } else {
+    printer.status = 'offline';
+    printer.connectionType = null;
+    printer.requiresAuth = false; // Сбрасываем флаг при отключении
+    addConsoleMessage(`❌ ${printer.name} - ${t('http_failed')}`, 'error');
+    if (websocketConnections[printer.id]) {
+      websocketConnections[printer.id].close();
+      delete websocketConnections[printer.id];
+    }
+  }
+
+  printer.lastUpdate = new Date();
+  updatePrinterDisplay(printer);
+  debouncedSortPrinters();
+  debouncedUpdatePrintersCounter();
+
+  debugPrinterData(printer, 'test connection');
+
+  // НЕ показываем модальное окно автоматически - пусть работает автоопределение
+  // Пользователь может открыть настройки вручную через кнопку 🌡️
+}
+
+async function discoverPrinterObjects(printer) {
+  try {
+    const response = await klipperFetch(printer, '/printer/objects/list', {
+      timeout: CONFIG.CONNECTION_TIMEOUT,
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      if (data.result && data.result.objects) {
+        printer.availableObjects = data.result.objects;
+        updatePrinterDisplay(printer);
+      }
+    }
+  } catch (error) {
+    console.log(`Failed to discover objects for ${printer.name}:`, error);
+    printer.availableObjects = null;
+  }
+}
+
+/** Запрашивает состояние принтера; true — получено. */
+async function getPrinterObjects(printer) {
+  try {
+    // Сначала получаем список всех доступных объектов
+    if (!printer.availableObjects) {
+      await discoverPrinterObjects(printer);
+    }
+
+    // Формируем список объектов для запроса
+    let queryObjects = [
+      'webhooks',
+      'print_stats',
+      'display_status',
+      'virtual_sdcard',
+      'extruder',
+      'heater_bed',
+    ];
+
+    // Добавляем все найденные temperature_sensor объекты
+    if (printer.availableObjects) {
+      const tempSensors = printer.availableObjects.filter((obj) =>
+        obj.startsWith('temperature_sensor '),
+      );
+      const tempFans = printer.availableObjects.filter((obj) => obj.startsWith('temperature_fan '));
+      const heaterGeneric = printer.availableObjects.filter((obj) =>
+        obj.startsWith('heater_generic '),
+      );
+      queryObjects = [...queryObjects, ...tempSensors, ...tempFans, ...heaterGeneric];
+    }
+
+    const queryString = queryObjects.join('&');
+    const response = await klipperFetch(printer, `/printer/objects/query?${queryString}`, {
+      timeout: CONFIG.CONNECTION_TIMEOUT,
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+
+      if (data.result && data.result.status) {
+        deepMerge(printer.data, data.result.status);
+      }
+
+      updatePrinterStatus(printer);
+      updatePrinterDisplay(printer);
+      debouncedUpdatePrintersCounter();
+
+      debugPrinterData(printer, 'get objects');
+      return Boolean(data.result?.status?.print_stats);
+    } else {
+      throw new Error(`HTTP ${response.status}`);
+    }
+  } catch (error) {
+    console.log(`${t('printer_objects_failed')} ${printer.name}:`, error);
+  }
+  return false;
+}
+
+// 4.4. WebSocket Management
+
+async function setupWebSocketConnection(printer) {
+  const wsUrl = await klipperWebSocketUrl(printer, CONFIG.CONNECTION_TIMEOUT);
+
+  return new Promise((resolve, reject) => {
+    try {
+      if (websocketConnections[printer.id]) {
+        websocketConnections[printer.id].close();
+      }
+
+      const websocket = new WebSocket(wsUrl);
+      websocketConnections[printer.id] = websocket;
+
+      const timeout = setTimeout(() => {
+        websocket.close();
+        reject(new Error('WebSocket connection timeout'));
+      }, CONFIG.CONNECTION_TIMEOUT);
+
+      websocket.onopen = async function (event) {
+        clearTimeout(timeout);
+        addConsoleMessage(`🔗 ${printer.name} - ${t('websocket_connected')}`, 'info');
+        printer.connectionType = 'WebSocket';
+
+        // Получаем список доступных объектов, если еще не получили
+        if (!printer.availableObjects) {
+          await discoverPrinterObjects(printer);
+        }
+
+        // Формируем объекты для подписки
+        const subscribeObjects = {
+          webhooks: null,
+          print_stats: ['state', 'filename', 'print_duration', 'message', 'total_duration'],
+          display_status: ['progress', 'message'],
+          virtual_sdcard: ['progress', 'is_active', 'file_position', 'file_path'],
+          extruder: ['temperature', 'target'],
+          heater_bed: ['temperature', 'target'],
+        };
+
+        // Добавляем все temperature_sensor объекты
+        if (printer.availableObjects) {
+          printer.availableObjects.forEach((obj) => {
+            if (
+              obj.startsWith('temperature_sensor ') ||
+              obj.startsWith('temperature_fan ') ||
+              obj.startsWith('heater_generic ')
+            ) {
+              subscribeObjects[obj] = null;
+            }
+          });
+        }
+
+        const subscribeMessage = {
+          jsonrpc: '2.0',
+          method: 'printer.objects.subscribe',
+          params: {
+            objects: subscribeObjects,
+          },
+          id: Date.now(),
+        };
+
+        console.log(`🔌 ${printer.name} - WebSocket subscription:`, Object.keys(subscribeObjects));
+        websocket.send(JSON.stringify(subscribeMessage));
+        resolve(websocket);
+      };
+
+      websocket.onmessage = function (event) {
+        const data = JSON.parse(event.data);
+        handleWebSocketMessage(printer, data);
+      };
+
+      websocket.onclose = function (event) {
+        clearTimeout(timeout);
+        if (printer.connectionType === 'WebSocket') {
+          addConsoleMessage(`⚠️ ${printer.name} - ${t('websocket_disconnected')}`, 'warning');
+          printer.connectionType = 'HTTP';
+        }
+      };
+
+      websocket.onerror = function (error) {
+        clearTimeout(timeout);
+        reject(error);
+      };
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
+function handleWebSocketMessage(printer, data) {
+  if (data.method === 'notify_status_update') {
+    const oldStatus = printer.status;
+
+    if (data.params && data.params[0]) {
+      deepMerge(printer.data, data.params[0]);
+    }
+
+    printer.lastUpdate = new Date();
+    const prevStatus = printer.status;
+    const prevFile = getFileName(printer);
+    updatePrinterStatus(printer);
+
+    if (oldStatus !== printer.status) {
+      debouncedSortPrinters();
+    }
+
+    // Telegram: notify on print start
+    if (prevStatus !== 'printing' && printer.status === 'printing') {
+      const fn = getFileName(printer);
+      sendEventNotification(
+        printer,
+        t('event_print_start'),
+        `${t('printer')}: ${printer.name}, ${t('file')}: ${fn}`,
+      );
+    }
+    updatePrinterDisplay(printer);
+    debouncedUpdatePrintersCounter();
+
+    debugPrinterData(printer, 'websocket');
+  }
+}
+
+async function updatePrinterData(printer) {
+  ensurePrinterType(printer);
+
+  if (printer.type === 'bambu') {
+    // Bambu Lab uses MQTT, no HTTP polling needed
+    return;
+  }
+
+  if (printer.connectionType === 'WebSocket') return;
+
+  try {
+    // Камера и другие датчики, найденные при подключении
+    const sensors = (printer.availableObjects || []).filter((name) =>
+      /^(temperature_sensor|temperature_fan|heater_generic) /.test(name),
+    );
+    const objects = [
+      'print_stats',
+      'display_status',
+      'virtual_sdcard',
+      'extruder',
+      'heater_bed',
+      ...sensors,
+    ];
+    const response = await klipperFetch(
+      printer,
+      `/printer/objects/query?${objects.join('&')}`,
+      { timeout: CONFIG.CONNECTION_TIMEOUT },
+    );
+
+    // Доступ пропал (например, сменили пароль): не показываем старые данные как текущие
+    if (response.status === 401 || response.status === 403) {
+      throw new Error(`HTTP ${response.status} (auth required)`);
+    }
+
+    if (response.ok) {
+      const data = await response.json();
+
+      if (data.result && data.result.status) {
+        deepMerge(printer.data, data.result.status);
+      }
+
+      printer.lastUpdate = new Date();
+      printer.connectionType = 'HTTP';
+      updatePrinterStatus(printer);
+
+      updatePrinterDisplay(printer);
+      debouncedSortPrinters();
+      debouncedUpdatePrintersCounter();
+
+      // Отправляем данные в web-сервер
+      if (window.electronAPI && window.electronAPI.updatePrinterData) {
+        const state =
+          printer.data?.print_stats?.state || printer.data?.display_status?.state || 'standby';
+        const printerStatusData = {
+          state: state,
+          stateText: state,
+          progress: printer.data?.virtual_sdcard?.progress
+            ? Math.round(printer.data.virtual_sdcard.progress * 100)
+            : 0,
+          fileName: printer.data?.print_stats?.filename || '',
+          temps: {
+            nozzle: printer.data?.extruder?.temperature || 0,
+            nozzle_target: printer.data?.extruder?.target || 0,
+            bed: printer.data?.heater_bed?.temperature || 0,
+            bed_target: printer.data?.heater_bed?.target || 0,
+          },
+        };
+        window.electronAPI.updatePrinterData(printer.id, printerStatusData);
+      }
+
+      debugPrinterData(printer, 'HTTP update');
+    }
+  } catch (error) {
+    if (printer.status !== 'offline') {
+      printer.status = 'offline';
+      printer.connectionType = null;
+      printer.requiresAuth = false; // Сбрасываем флаг при отключении
+      printer.lastUpdate = new Date();
+      updatePrinterDisplay(printer);
+      debouncedSortPrinters();
+      debouncedUpdatePrintersCounter();
+    }
+    retryAttempts[printer.id] = (retryAttempts[printer.id] || 0) + 1;
+    const delay = getBackoffDelayMs(retryAttempts[printer.id]);
+    nextRetryAt[printer.id] = Date.now() + delay;
+  }
+}
+
+// Экспоненциальный бэкофф с джиттером
+function getBackoffDelayMs(attempt) {
+  const base = 5000; // 5s
+  const max = 60000; // 60s
+  const exp = Math.min(max, base * Math.pow(2, Math.max(0, attempt - 1)));
+  const jitter = Math.floor(Math.random() * 1000);
+  return Math.min(max, exp + jitter);
+}
+
+// Вспомогательная функция для получения числового значения прогресса
+function getProgressNumber(printer) {
+  if (printer.status === 'offline') {
+    return 0;
+  }
+
+  const displayProgress = printer.data.display_status?.progress;
+  const virtualSdcardProgress = printer.data.virtual_sdcard?.progress;
+
+  const progress = displayProgress !== undefined ? displayProgress : virtualSdcardProgress;
+
+  if (progress === undefined || progress === null) return 0;
+
+  return Math.round(progress * 100);
+}
+
+// Новая функция для определения приоритета принтера
+function getPrinterPriority(printer) {
+  const basePriority = {
+    error: 100,
+    paused: 90,
+    complete: 80,
+    ready: 70,
+    offline: 10,
+    printing: 50,
+  };
+
+  let priority = basePriority[printer.status] || 0;
+
+  if (printer.status === 'printing') {
+    const progress = getProgressNumber(printer);
+    if (progress >= 95 && progress <= 100) {
+      priority = 75;
+    }
+  }
+
+  return priority;
+}
+
+function sortPrinters() {
+  const oldOrder = printers.map((p) => p.id);
+
+  // ПРИНУДИТЕЛЬНО сбрасываем ВСЕ флаги авторизации для offline принтеров
+  printers.forEach((printer) => {
+    if (printer.type === 'klipper') {
+      if (printer.status === 'offline') {
+        printer.requiresAuth = false;
+      }
+      if (!printer.connectionType) {
+        printer.requiresAuth = false;
+      }
+      if (!printer.lastUpdate || Date.now() - new Date(printer.lastUpdate).getTime() > 60000) {
+        printer.requiresAuth = false;
+      }
+    }
+  });
+
+  printers.sort((a, b) => {
+    const priorityA = getPrinterPriority(a);
+    const priorityB = getPrinterPriority(b);
+
+    if (priorityB !== priorityA) {
+      return priorityB - priorityA;
+    }
+
+    return a.order - b.order;
+  });
+
+  const newOrder = printers.map((p) => p.id);
+  if (oldOrder.some((id, i) => id !== newOrder[i])) {
+    updatePrintersDisplay();
+  }
+}
+
+function updatePrinterStatus(printer) {
+  const printStats = printer.data.print_stats || {};
+  const virtualSdcard = printer.data.virtual_sdcard || {};
+  const displayStatus = printer.data.display_status || {};
+
+  const state = printStats.state || 'unknown';
+  const isActive = virtualSdcard.is_active;
+  const progress = displayStatus.progress;
+  const filename = printStats.filename;
+  const filePath = virtualSdcard.file_path;
+
+  const hasActiveFile =
+    !!(filename && filename !== 'null' && filename !== '' && filename !== null) ||
+    !!(filePath && filePath !== 'null' && filePath !== '' && filePath !== null);
+
+  // Проверяем, действительно ли идет печать (не завершена)
+  const isActivelyPrinting =
+    isActive === true ||
+    (progress !== undefined && progress > 0 && progress < 1) ||
+    (hasActiveFile && isActive !== false && (progress === undefined || progress < 1));
+
+  // Сохраняем предыдущий статус для отслеживания изменений
+  if (state === 'printing') {
+    printer.status = 'printing';
+  } else if (state === 'paused') {
+    printer.status = 'paused';
+  } else if (state === 'error') {
+    printer.status = 'error';
+  } else if (state === 'complete') {
+    printer.status = 'complete';
+  } else if (state === 'ready' || state === 'standby' || state === 'cancelled') {
+    if (isActivelyPrinting) {
+      printer.status = 'printing';
+    } else {
+      printer.status = 'ready';
+    }
+  } else {
+    if (isActivelyPrinting) {
+      printer.status = 'printing';
+    } else {
+      printer.status = printer.connectionType ? 'ready' : 'offline';
+      // ПРИНУДИТЕЛЬНО сбрасываем флаг авторизации если принтер offline
+      if (printer.status === 'offline') {
+        printer.requiresAuth = false;
+      }
+      if (!printer.connectionType) {
+        printer.requiresAuth = false;
+      }
+    }
+  }
+}
+
+// ============================================================================
+// 3.2. Printer Display & UI
+// ============================================================================
+
+function updatePrintersDisplay() {
+  const container = document.getElementById('printersContainer');
+  if (!container) return;
+
+  // ПРИНУДИТЕЛЬНО сбрасываем ВСЕ флаги авторизации для offline принтеров
+  printers.forEach((printer) => {
+    if (printer.type === 'klipper') {
+      // Сбрасываем флаг для всех offline принтеров
+      if (printer.status === 'offline') {
+        printer.requiresAuth = false;
+      }
+      // Сбрасываем флаг для принтеров без подключения
+      if (!printer.connectionType) {
+        printer.requiresAuth = false;
+      }
+      // Сбрасываем флаг для старых принтеров (без обновления больше минуты)
+      if (!printer.lastUpdate || Date.now() - new Date(printer.lastUpdate).getTime() > 60000) {
+        printer.requiresAuth = false;
+      }
+    }
+  });
+
+  if (printers.length === 0) {
+    container.innerHTML = `
+            <div class="no-printers">
+                <p>${t('no_printers')}</p>
+                <button class="btn btn-primary" onclick="startNetworkScan()">${t('add_first_printer')}</button>
+            </div>
+        `;
+    return;
+  }
+
+  // Карточки не пересоздаются: переставляем и добавляем только то, что изменилось
+  container.querySelector('.no-printers')?.remove();
+  const shown = new Set(printers.map((printer) => String(printer.id)));
+  for (const [id, card] of printerCards) {
+    if (shown.has(id)) continue;
+    card.root.remove();
+    printerCards.delete(id);
+  }
+
+  let next = container.firstElementChild;
+  for (const printer of printers) {
+    ensurePrinterType(printer);
+    const id = String(printer.id);
+    if (!printerCards.has(id)) printerCards.set(id, createPrinterCard(id));
+    const { root } = printerCards.get(id);
+    updatePrinterDisplay(printer);
+
+    // Одна карточка уехала вниз: убираем её с дороги, а не двигаем все остальные
+    if (next && next !== root && next.nextElementSibling === root) {
+      container.append(next);
+      next = root;
+    }
+    if (next === root) next = root.nextElementSibling;
+    else container.insertBefore(root, next);
+  }
+
+  updatePrintersCounter();
+}
+
+const printerCards = new Map(); // id принтера → { root, поля карточки, values: что показано }
+
+/** Карточка с подписями на текущем языке; значения заполняет updatePrinterDisplay. */
+function createPrinterCard(id) {
+  const root = document.createElement('div');
+  root.className = 'printer-card offline';
+  root.dataset.printerId = id;
+  root.onclick = () => openPrinterWebInterface(printers.find((p) => String(p.id) === id)?.id);
+  root.innerHTML = `
+    <div class="printer-main">
+      <div class="printer-name"><span class="name-text"></span> <small style="opacity: 0.7"></small></div>
+      <div class="info-item"><span>${t('address')}</span><span class="ip-address-large"></span></div>
+      <div class="info-item"><span>${t('state')}</span><span class="state-text"></span></div>
+      <div class="info-item"><span>${t('file')}</span><span class="file-text"></span></div>
+      <div class="info-item"><span>${t('temperatures')}</span><span class="temp-text"></span></div>
+      <div class="info-item" hidden><span>${t('updated')}</span><span class="updated-text"></span></div>
+    </div>
+    <div class="printer-side">
+      <div class="printer-status"></div>
+      <div class="progress-text-large"></div>
+    </div>`;
+  const find = (selector) => root.querySelector(selector);
+  return {
+    root,
+    name: find('.name-text'),
+    type: find('small'),
+    ip: find('.ip-address-large'),
+    state: find('.state-text'),
+    file: find('.file-text'),
+    temp: find('.temp-text'),
+    updated: find('.updated-text'),
+    status: find('.printer-status'),
+    progress: find('.progress-text-large'),
+    values: {},
+  };
+}
+
+/** Подписи карточек — на прежнем языке: создаём карточки заново. */
+function resetPrinterCards() {
+  for (const { root } of printerCards.values()) root.remove();
+  printerCards.clear();
+}
+
+// 5.4. Analytics UI
+
+async function openAnalyticsModal() {
+  const modal = document.getElementById('analyticsModal');
+  if (!modal) return;
+
+  populateAnalyticsPrinterSelect();
+  document.getElementById('analyticsPeriod').value = '7d';
+  localizeAnalyticsUi();
+  bindAnalyticsFilters();
+  setAnalyticsTab('eff'); // Open Efficiency tab by default to showcase new charts
+  modal.style.display = 'block';
+}
+
+function closeAnalyticsModal() {
+  // Destroy all chart instances before closing
+  Object.keys(chartInstances).forEach((chartId) => {
+    destroyChart(chartId);
+  });
+
+  const modal = document.getElementById('analyticsModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function setAnalyticsTab(tab) {
+  currentAnalyticsTab = tab; // Save current tab
+
+  // Destroy all existing chart instances before switching tabs
+  Object.keys(chartInstances).forEach((chartId) => {
+    destroyChart(chartId);
+  });
+
+  const content = document.getElementById('analyticsTabContent');
+  if (!content) return;
+  const period = document.getElementById('analyticsPeriod').value;
+  const printerId = document.getElementById('analyticsPrinter').value || 'all';
+  const custom = getCustomRangeIfAny();
+
+  console.log('========== setAnalyticsTab DEBUG ==========');
+  console.log('Selected printerId from dropdown:', printerId);
+  console.log('Type of printerId:', typeof printerId);
+  console.log('Period:', period);
+  console.log('Total events in analytics:', analytics.events.length);
+  console.log(
+    'Printers:',
+    printers.map((p) => ({ id: p.id, name: p.name })),
+  );
+
+  const stats = computeAnalytics(period, printerId, custom);
+  // Update header metrics
+  document.getElementById('stat-print-time').textContent = formatDuration(stats.totalPrintMs);
+  document.getElementById('stat-idle-time').textContent = formatDuration(stats.totalIdleMs);
+  document.getElementById('stat-efficiency').textContent = `${stats.efficiency.toFixed(1)}%`;
+  document.getElementById('stat-energy-cost').textContent =
+    `${stats.energyCost.toFixed(2)}${getCurrencySymbol(analytics.currency)}`;
+
+  if (tab === 'help') {
+    content.innerHTML = `
+            <div class="analytics-card" style="max-width: 900px; margin: 0 auto;">
+                <h3 style="margin-bottom: 20px; color: #00d4ff; text-align: center;">${t('analytics_help_title')}</h3>
+                <div class="analytics-help-content">
+                    ${getAnalyticsHelpContent()}
+                </div>
+            </div>
+        `;
+    return;
+  }
+
+  if (tab === 'settings') {
+    content.innerHTML = renderAnalyticsSettings();
+    bindAnalyticsSettingsHandlers();
+    return;
+  }
+
+  if (tab === 'eff') {
+    const dailyData = aggregateDailyEnergy(period, printerId, custom, true);
+
+    if (dailyData.length === 0) {
+      content.innerHTML = `
+                <div class="analytics-card">
+                    <div class="analytics-empty">${t('no_data_available')}</div>
+                </div>
+            `;
+      return;
+    }
+
+    // Calculate summary statistics
+    const totalPrint = dailyData.reduce((sum, d) => sum + d.printMs, 0);
+    const totalIdle = dailyData.reduce((sum, d) => sum + d.idleMs, 0);
+    const avgEff = totalPrint + totalIdle > 0 ? (totalPrint / (totalPrint + totalIdle)) * 100 : 0;
+
+    // Find best and worst days
+    let bestDay = null,
+      worstDay = null;
+    let maxEff = -1,
+      minEff = 101;
+
+    dailyData.forEach((d) => {
+      const total = d.printMs + d.idleMs;
+      if (total > 0) {
+        const eff = (d.printMs / total) * 100;
+        if (eff > maxEff) {
+          maxEff = eff;
+          bestDay = d.day;
+        }
+        if (eff < minEff) {
+          minEff = eff;
+          worstDay = d.day;
+        }
+      }
+    });
+
+    const formatDate = (dayStr) => {
+      const date = new Date(dayStr);
+      return date.toLocaleDateString(currentLang, { day: 'numeric', month: 'short' });
+    };
+
+    content.innerHTML = `
+            <div class="analytics-grid">
+                <div class="analytics-card" style="grid-column: 1 / -1;">
+                    <h4 style="margin-bottom: 10px; color: #00d4ff;">${t('efficiency_overview')}</h4>
+                    <div style="height: 260px; position: relative;">
+                        <canvas id="efficiencyComboChart"></canvas>
+                    </div>
+                </div>
+                <div class="analytics-card">
+                    <h4 style="color: #2ecc71; margin-bottom: 15px;">📊 ${t('efficiency_stats')}</h4>
+                    <div class="info-item">
+                        <span>${t('avg_efficiency')}:</span>
+                        <span style="color: ${avgEff >= 70 ? '#2ecc71' : avgEff >= 50 ? '#f39c12' : '#e74c3c'}; font-weight: bold; font-size: 18px;">
+                            ${avgEff.toFixed(1)}%
+                        </span>
+                    </div>
+                    ${
+                      bestDay
+                        ? `
+                    <div class="info-item">
+                        <span>🏆 ${t('best_day')}:</span>
+                        <span style="color: #2ecc71;">${formatDate(bestDay)} (${maxEff.toFixed(1)}%)</span>
+                    </div>
+                    `
+                        : ''
+                    }
+                    ${
+                      worstDay
+                        ? `
+                    <div class="info-item">
+                        <span>⚠️ ${t('worst_day')}:</span>
+                        <span style="color: #e74c3c;">${formatDate(worstDay)} (${minEff.toFixed(1)}%)</span>
+                    </div>
+                    `
+                        : ''
+                    }
+                    <div class="info-item">
+                        <span>${t('total_days')}:</span>
+                        <span>${dailyData.length}</span>
+                    </div>
+                </div>
+                <div class="analytics-card">
+                    <h4 style="color: #3498db; margin-bottom: 15px;">💡 ${t('efficiency_tips')}</h4>
+                    <div style="font-size: 13px; line-height: 1.8; color: #aaa;">
+                        ${
+                          avgEff >= 70
+                            ? `
+                            <p style="color: #2ecc71;">✅ ${t('eff_tip_good')}</p>
+                        `
+                            : avgEff >= 50
+                              ? `
+                            <p style="color: #f39c12;">⚠️ ${t('eff_tip_medium')}</p>
+                            <p>• ${t('eff_tip_reduce_gaps')}</p>
+                            <p>• ${t('eff_tip_batch')}</p>
+                        `
+                              : `
+                            <p style="color: #e74c3c;">❌ ${t('eff_tip_low')}</p>
+                            <p>• ${t('eff_tip_check_ineff')}</p>
+                            <p>• ${t('eff_tip_schedule')}</p>
+                            <p>• ${t('eff_tip_minimize')}</p>
+                        `
+                        }
+                    </div>
+                </div>
+            </div>
+        `;
+
+    drawEfficiencyComboChart('efficiencyComboChart', dailyData);
+    return;
+  }
+
+  if (tab === 'ineff') {
+    content.innerHTML = `
+            <div class="analytics-grid">
+                <div class="analytics-card">
+                    <div style="height: 220px; position: relative;">
+                        <canvas id="ineffChart"></canvas>
+                    </div>
+                </div>
+                <div class="analytics-card" id="ineffList"></div>
+            </div>
+        `;
+    renderInefficiency(printerId, custom);
+    bindInefficiencyHandlers();
+    return;
+  }
+
+  // Energy details with charts
+  content.innerHTML = `
+        <div class="analytics-grid">
+            <div class="analytics-card">
+                <div style="height: 200px; position: relative; margin-bottom: 15px;">
+                    <canvas id="analyticsChart"></canvas>
+                </div>
+                <div style="height: 150px; position: relative;">
+                    <canvas id="efficiencyChart"></canvas>
+                </div>
+            </div>
+            <div class="analytics-card">
+                <h4>${t('energy_details_title')}</h4>
+                <div class="info-item"><span>${t('total_consumption')}:</span><span>${stats.kwhTotal.toFixed(2)} ${t('unit_kwh')}</span></div>
+                <div class="info-item"><span>${t('energy_cost')}:</span><span>${stats.energyCost.toFixed(2)}${getCurrencySymbol(analytics.currency)}</span></div>
+                <div class="info-item"><span>${t('avg_daily')}:</span><span>${stats.kwhDailyAvg.toFixed(2)} ${t('unit_kwh')}</span></div>
+                <div class="info-item"><span>${t('cost_per_kwh')}:</span><span>${analytics.energyCostPerKwh.toFixed(2)}${getCurrencySymbol(analytics.currency)}</span></div>
+            </div>
+        </div>
+    `;
+  const energySeries = aggregateDailyEnergy(period, printerId, custom);
+  drawEnergyChart('analyticsChart', energySeries);
+  const effSeries = aggregateDailyEfficiency(period, printerId, custom);
+  drawEfficiencyLine('efficiencyChart', effSeries);
+}
+
+function localizeAnalyticsUi() {
+  const lblPeriod = document.getElementById('analyticsPeriodLabel');
+  const lblPrinter = document.getElementById('analyticsPrinterLabel');
+  const lblFrom = document.getElementById('analyticsFromLabel');
+  const lblTo = document.getElementById('analyticsToLabel');
+  const kpiP = document.getElementById('kpiPrintLabel');
+  const kpiI = document.getElementById('kpiIdleLabel');
+  const kpiE = document.getElementById('kpiEffLabel');
+  const kpiC = document.getElementById('kpiCostLabel');
+  const bEff = document.getElementById('tabEffBtn');
+  const bIneff = document.getElementById('tabIneffBtn');
+  const bEnergy = document.getElementById('tabEnergyBtn');
+  const bSettings = document.getElementById('tabSettingsBtn');
+  const bHelp = document.getElementById('tabHelpBtn');
+  if (lblPeriod) lblPeriod.textContent = t('period');
+  if (lblPrinter) lblPrinter.textContent = t('printer_filter');
+  if (lblFrom) lblFrom.textContent = t('custom_from');
+  if (lblTo) lblTo.textContent = t('custom_to');
+  if (kpiP) kpiP.textContent = t('kpi_print_time');
+  if (kpiI) kpiI.textContent = t('kpi_idle_time');
+  if (kpiE) kpiE.textContent = t('kpi_efficiency');
+  if (kpiC) kpiC.textContent = t('kpi_energy_cost');
+  if (bEff) bEff.textContent = t('tab_efficiency');
+  if (bIneff) bIneff.textContent = t('tab_inefficiency');
+  if (bEnergy) bEnergy.textContent = t('tab_energy');
+  if (bSettings) bSettings.textContent = t('tab_settings');
+  if (bHelp) bHelp.textContent = t('analytics_help');
+}
+
+function bindAnalyticsFilters() {
+  const periodSel = document.getElementById('analyticsPeriod');
+  const customBox = document.getElementById('analyticsCustomRange');
+  const onChange = () => {
+    customBox.style.display = periodSel.value === 'custom' ? 'flex' : 'none';
+    setAnalyticsTab(currentAnalyticsTab); // Keep current tab
+  };
+  periodSel.onchange = onChange;
+  const from = document.getElementById('analyticsFrom');
+  const to = document.getElementById('analyticsTo');
+  if (from) from.onchange = () => setAnalyticsTab(currentAnalyticsTab); // Keep current tab
+  if (to) to.onchange = () => setAnalyticsTab(currentAnalyticsTab); // Keep current tab
+  const printerSel = document.getElementById('analyticsPrinter');
+  if (printerSel) printerSel.onchange = () => setAnalyticsTab(currentAnalyticsTab); // Keep current tab
+}
+
+function getCustomRangeIfAny(prefix = 'analytics') {
+  const period = document.getElementById(`${prefix}Period`).value;
+  if (period !== 'custom') return null;
+  const fromStr = document.getElementById(`${prefix}From`).value;
+  const toStr = document.getElementById(`${prefix}To`).value;
+  const from = fromStr ? new Date(fromStr + 'T00:00:00').getTime() : null;
+  const to = toStr ? new Date(toStr + 'T23:59:59').getTime() : null;
+  if (!from || !to || from > to) return null;
+  return { from, to };
+}
+
+function populateAnalyticsPrinterSelect() {
+  const sel = document.getElementById('analyticsPrinter');
+  if (!sel) return;
+  sel.innerHTML = '';
+  const all = document.createElement('option');
+  all.value = 'all';
+  all.textContent = t('all_printers');
+  sel.appendChild(all);
+  for (const p of printers) {
+    const o = document.createElement('option');
+    o.value = String(p.id); // Ensure ID is string
+    o.textContent = p.name;
+    sel.appendChild(o);
+  }
+
+  // Debug: Log detailed analytics status
+  console.log('========== ANALYTICS STATUS ==========');
+  console.log('Total printers configured:', printers.length);
+  console.log(
+    'Printers:',
+    printers.map((p) => ({ id: p.id, name: p.name, status: p.status })),
+  );
+  console.log('Total analytics events:', analytics.events.length);
+
+  if (analytics.events.length > 0) {
+    const eventsByPrinter = {};
+    analytics.events.forEach((e) => {
+      const pid = String(e.printerId);
+      if (!eventsByPrinter[pid]) eventsByPrinter[pid] = 0;
+      eventsByPrinter[pid]++;
+    });
+    console.log('Events by printer:', eventsByPrinter);
+    console.log('Unique printer IDs in events:', Object.keys(eventsByPrinter));
+
+    // Show date range
+    const timestamps = analytics.events.map((e) => e.ts);
+    const oldest = new Date(Math.min(...timestamps));
+    const newest = new Date(Math.max(...timestamps));
+    console.log('Data range:', oldest.toLocaleString(), 'to', newest.toLocaleString());
+  } else {
+    console.log('⚠️ NO ANALYTICS EVENTS YET! Events will be created when printer status changes.');
+  }
+  console.log('======================================');
+}
+
+function renderAnalyticsSettings() {
+  const curr = analytics.currency || 'RUB';
+  return `
+        <div class="analytics-card">
+            <h4>${t('energy_settings_title')}</h4>
+            <div style="margin-bottom: 20px; padding: 10px; background: rgba(231, 76, 60, 0.1); border: 1px solid rgba(231, 76, 60, 0.3); border-radius: 5px;">
+                <h5 style="color: #e74c3c; margin-bottom: 10px;">${t('clear_data_title')}</h5>
+                
+                <div style="margin-bottom: 15px;">
+                    <p style="font-size: 13px; color: #aaa; margin-bottom: 10px;">${t('clear_orphaned_desc')}</p>
+                    <button class="btn btn-danger btn-small" onclick="clearOrphanedAnalytics()" style="width: 100%;">${t('clear_orphaned_btn')}</button>
+                </div>
+                
+                <div>
+                    <p style="font-size: 13px; color: #aaa; margin-bottom: 10px;">${t('clear_printer_desc')}</p>
+                    <div style="display: flex; gap: 10px; align-items: center;">
+                        <select id="clearPrinterSelect" style="flex: 1; padding: 8px; background: #1a1a1a; border: 1px solid #444; color: #fff; border-radius: 5px;">
+                            ${printers.map((p) => `<option value="${p.id}">${p.name}</option>`).join('')}
+                        </select>
+                        <button class="btn btn-danger btn-small" onclick="clearPrinterAnalytics()">${t('clear_printer_btn')}</button>
+                    </div>
+                </div>
+            </div>
+            <div class="form-group">
+                <label>${t('energy_cost_label')}</label>
+                <input type="number" step="0.01" id="energyCostInput" value="${analytics.energyCostPerKwh.toFixed(2)}">
+            </div>
+            <div class="form-group">
+                <label>${t('currency_label')}</label>
+                <select id="currencyInput">
+                    <option value="RUB" ${curr === 'RUB' ? 'selected' : ''}>${t('currency_rub')}</option>
+                    <option value="USD" ${curr === 'USD' ? 'selected' : ''}>${t('currency_usd')}</option>
+                    <option value="EUR" ${curr === 'EUR' ? 'selected' : ''}>${t('currency_eur')}</option>
+                    <option value="KZT" ${curr === 'KZT' ? 'selected' : ''}>${t('currency_kzt')}</option>
+                    <option value="BYN" ${curr === 'BYN' ? 'selected' : ''}>${t('currency_byn')}</option>
+                    <option value="KGS" ${curr === 'KGS' ? 'selected' : ''}>${t('currency_kgs')}</option>
+                    <option value="MDL" ${curr === 'MDL' ? 'selected' : ''}>${t('currency_mdl')}</option>
+                    <option value="ILS" ${curr === 'ILS' ? 'selected' : ''}>${t('currency_ils')}</option>
+                    <option value="MNT" ${curr === 'MNT' ? 'selected' : ''}>${t('currency_mnt')}</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <button class="btn btn-primary" id="saveEnergyCostBtn">${t('save_energy_cost')}</button>
+            </div>
+            <div class="form-group">
+                <h4>${t('wattage_title')}</h4>
+                ${printers
+                  .map((p) => {
+                    const w = analytics.wattageByPrinter[p.id] || { print: 120, idle: 8 };
+                    return `
+                    <div class="info-item" style="gap:8px; align-items:center;">
+                        <span>${p.name}</span>
+                        <div style="display:flex; flex-direction:column;">
+                            <label style="font-size:12px; color:#666;">${t('wattage_print')}</label>
+                            <input type="number" step="1" min="0" style="width:120px" data-wtype="print" data-pid="${p.id}" value="${w.print || 120}" title="${t('wattage_print_hint')}">
+                        </div>
+                        <div style="display:flex; flex-direction:column;">
+                            <label style="font-size:12px; color:#666;">${t('wattage_idle')}</label>
+                            <input type="number" step="1" min="0" style="width:120px" data-wtype="idle" data-pid="${p.id}" value="${w.idle || 8}" title="${t('wattage_idle_hint')}">
+                        </div>
+                    </div>`;
+                  })
+                  .join('')}
+                <button class="btn btn-primary" id="saveWattageBtn">💾 ${t('save_wattage')}</button>
+            </div>
+            <div class="form-group">
+                <button class="btn btn-danger" id="clearAnalyticsBtn">🧹 ${t('clear_analytics')}</button>
+            </div>
+            <div class="form-group" style="margin-top: 25px; padding: 15px; background: rgba(46, 204, 113, 0.1); border: 1px solid rgba(46, 204, 113, 0.3); border-radius: 5px;">
+                <h5 style="color: #2ecc71; margin-bottom: 10px;">${t('export_data')}</h5>
+                <p style="font-size: 13px; color: #aaa; margin-bottom: 10px;">${t('export_analytics_hint')}</p>
+                <button class="btn btn-primary" id="exportAnalyticsBtn">${t('export_analytics')}</button>
+            </div>
+        </div>
+    `;
+}
+
+function bindAnalyticsSettingsHandlers() {
+  const saveBtn = document.getElementById('saveEnergyCostBtn');
+  const clearBtn = document.getElementById('clearAnalyticsBtn');
+  if (saveBtn) {
+    saveBtn.onclick = async () => {
+      const cost = parseFloat(document.getElementById('energyCostInput').value || '0');
+      const currency = document.getElementById('currencyInput').value || 'RUB';
+      analytics.energyCostPerKwh = isNaN(cost) ? analytics.energyCostPerKwh : cost;
+      analytics.currency = currency;
+      await saveAnalytics();
+      addConsoleMessage('📈 ' + t('analytics_saved'), 'info');
+    };
+  }
+  const saveW = document.getElementById('saveWattageBtn');
+  if (saveW) {
+    saveW.onclick = async () => {
+      const inputs = Array.from(document.querySelectorAll('input[data-pid]'));
+      inputs.forEach((inp) => {
+        const pid = inp.getAttribute('data-pid');
+        const wtype = inp.getAttribute('data-wtype');
+        const val = parseFloat(inp.value || '0');
+        if (!analytics.wattageByPrinter[pid])
+          analytics.wattageByPrinter[pid] = { print: 120, idle: 8 };
+        analytics.wattageByPrinter[pid][wtype] = isNaN(val)
+          ? analytics.wattageByPrinter[pid][wtype]
+          : val;
+      });
+      await saveAnalytics();
+      addConsoleMessage('📈 ' + t('save_wattage'), 'info');
+    };
+  }
+  if (clearBtn) {
+    clearBtn.onclick = () => {
+      openClearAnalyticsModal();
+    };
+  }
+  const exportBtn = document.getElementById('exportAnalyticsBtn');
+  if (exportBtn) {
+    exportBtn.onclick = () => {
+      exportAnalytics();
+    };
+  }
+}
+
+function getCurrencySymbol(code) {
+  switch (code) {
+    case 'RUB':
+      return '₽';
+    case 'USD':
+      return '$';
+    case 'EUR':
+      return '€';
+    case 'KZT':
+      return '₸';
+    case 'BYN':
+      return 'Br';
+    case 'KGS':
+      return 'с';
+    case 'MDL':
+      return 'L';
+    case 'ILS':
+      return '₪';
+    case 'MNT':
+      return '₮';
+    default:
+      return '';
+  }
+}
+
+// 5.2. Metrics Calculation (исправлено 09.10.2025: timezone issue + initial state)
+
+function getAnalyticsRange(periodKey, customRange) {
+  if (periodKey === 'custom' && customRange) return { since: customRange.from, until: customRange.to };
+  const days = { '1d': 1, '30d': 30 }[periodKey] || 7;
+  return { since: Date.now() - days * 24 * 60 * 60 * 1000, until: Date.now() };
+}
+
+function computeAnalytics(periodKey, printerId, customRange) {
+  const { since, until } = getAnalyticsRange(periodKey, customRange);
+
+  // Ensure printerId is string for consistent comparison
+  const printerIdStr = String(printerId);
+
+  // Debug: show first few events
+  if (analytics.events.length > 0) {
+    console.log(
+      'Sample of first 3 events:',
+      analytics.events.slice(0, 3).map((e) => ({
+        printerId: e.printerId,
+        printerIdType: typeof e.printerId,
+        from: e.from,
+        to: e.to,
+        ts: new Date(e.ts).toISOString(),
+      })),
+    );
+  }
+
+  const filtered = analytics.events.filter(
+    (e) =>
+      e.ts >= since &&
+      e.ts <= until &&
+      (printerIdStr === 'all' || String(e.printerId) === printerIdStr),
+  );
+
+  console.log(
+    `computeAnalytics: filtering by printerId="${printerIdStr}", found ${filtered.length} events out of ${analytics.events.length}`,
+  );
+
+  // Если нет событий - возвращаем нулевые метрики (не считаем период как простой)
+  if (filtered.length === 0) {
+    console.log('No analytics events found - returning zero metrics');
+    return {
+      totalPrintMs: 0,
+      totalIdleMs: 0,
+      kwhTotal: 0,
+      energyCost: 0,
+      efficiency: 0,
+      kwhDailyAvg: 0,
+    };
+  }
+
+  // Calculate print/idle time separately for each printer, then sum (for "all") or use single printer data
+  let totalPrintMs = 0;
+  let totalIdleMs = 0;
+
+  if (printerIdStr === 'all') {
+    // For "all printers" - calculate time for each printer separately and sum
+    const printerTimes = {};
+
+    // Initialize time tracking for each printer
+    filtered.forEach((e) => {
+      const pid = String(e.printerId);
+      if (!printerTimes[pid]) {
+        printerTimes[pid] = { printMs: 0, idleMs: 0, lastTs: null, lastState: null };
+      }
+    });
+
+    // Calculate time for each printer
+    filtered.forEach((e) => {
+      const pid = String(e.printerId);
+      const pdata = printerTimes[pid];
+
+      if (pdata.lastTs !== null && pdata.lastState !== null) {
+        const dur = Math.max(0, e.ts - pdata.lastTs);
+        if (pdata.lastState === 'printing') {
+          pdata.printMs += dur;
+        } else if (pdata.lastState !== 'offline') {
+          pdata.idleMs += dur;
+        }
+      }
+
+      pdata.lastTs = e.ts;
+      pdata.lastState = e.to;
+    });
+
+    // Add tail time for each printer
+    Object.keys(printerTimes).forEach((pid) => {
+      const pdata = printerTimes[pid];
+      if (pdata.lastTs !== null && pdata.lastState !== null) {
+        const tail = Math.max(0, until - pdata.lastTs);
+        if (pdata.lastState === 'printing') {
+          pdata.printMs += tail;
+        } else if (pdata.lastState !== 'offline') {
+          pdata.idleMs += tail;
+        }
+      }
+      // Sum up times from all printers
+      totalPrintMs += pdata.printMs;
+      totalIdleMs += pdata.idleMs;
+    });
+
+    console.log(
+      `Total for all printers: Print=${(totalPrintMs / (1000 * 60 * 60)).toFixed(2)}h, Idle=${(totalIdleMs / (1000 * 60 * 60)).toFixed(2)}h`,
+    );
+  } else {
+    // For single printer - calculate directly
+    let lastTs = null;
+    let lastState = null;
+
+    for (const e of filtered) {
+      if (lastTs !== null && lastState !== null) {
+        const dur = Math.max(0, e.ts - lastTs);
+        if (lastState === 'printing') {
+          totalPrintMs += dur;
+        } else if (lastState !== 'offline') {
+          totalIdleMs += dur;
+        }
+      }
+      lastTs = e.ts;
+      lastState = e.to;
+    }
+
+    // tail until now - НЕ считаем если принтер offline
+    if (lastTs !== null && lastState !== null) {
+      const tail = Math.max(0, until - lastTs);
+      if (lastState === 'printing') {
+        totalPrintMs += tail;
+        console.log(`Added tail time as printing: ${(tail / (1000 * 60 * 60)).toFixed(2)}h`);
+      } else if (lastState !== 'offline') {
+        totalIdleMs += tail;
+        console.log(
+          `Added tail time as idle (state: ${lastState}): ${(tail / (1000 * 60 * 60)).toFixed(2)}h`,
+        );
+      } else {
+        console.log(
+          `Skipped tail time for offline state: ${(tail / (1000 * 60 * 60)).toFixed(2)}h`,
+        );
+      }
+    }
+  }
+
+  // kWh estimation
+  let kwhTotal = 0;
+
+  if (printerIdStr === 'all') {
+    // For "all" - calculate energy for each printer separately and sum
+    const printerTimes = {}; // Track time per printer
+
+    console.log('=== "ALL PRINTERS" ENERGY CALCULATION ===');
+    console.log('Filtered events:', filtered.length);
+    console.log('Unique printer IDs in filtered events:', [
+      ...new Set(filtered.map((e) => String(e.printerId))),
+    ]);
+
+    filtered.forEach((e) => {
+      const pid = String(e.printerId);
+      if (!printerTimes[pid]) {
+        printerTimes[pid] = { printMs: 0, idleMs: 0 };
+      }
+    });
+
+    // Recalculate time per printer
+    let lastTsByPrinter = {};
+    let lastStatByPrinter = {};
+
+    filtered.forEach((e) => {
+      const pid = String(e.printerId);
+
+      if (lastTsByPrinter[pid]) {
+        const dur = Math.max(0, e.ts - lastTsByPrinter[pid]);
+        const prevState = lastStatByPrinter[pid];
+        // Не считаем offline как idle для энергопотребления
+        if (prevState === 'printing') {
+          printerTimes[pid].printMs += dur;
+        } else if (prevState !== 'offline') {
+          printerTimes[pid].idleMs += dur;
+        }
+      }
+
+      lastTsByPrinter[pid] = e.ts;
+      lastStatByPrinter[pid] = e.to;
+    });
+
+    // Add tail time for each printer - НЕ считаем offline
+    Object.keys(lastTsByPrinter).forEach((pid) => {
+      const tailTime = Math.max(0, until - lastTsByPrinter[pid]);
+      const finalState = lastStatByPrinter[pid];
+      if (finalState === 'printing') {
+        printerTimes[pid].printMs += tailTime;
+      } else if (finalState !== 'offline') {
+        printerTimes[pid].idleMs += tailTime;
+      }
+    });
+
+    // Calculate energy for each printer and sum
+    console.log('Energy calculation for "All Printers":');
+    console.log('Printers with time data:', Object.keys(printerTimes));
+
+    Object.keys(printerTimes).forEach((pid) => {
+      const wattPrint = getPrinterWattage(pid, true);
+      const wattIdle = getPrinterWattage(pid, false);
+      const printHours = printerTimes[pid].printMs / (1000 * 60 * 60);
+      const idleHours = printerTimes[pid].idleMs / (1000 * 60 * 60);
+      const kwh =
+        (wattPrint * printerTimes[pid].printMs + wattIdle * printerTimes[pid].idleMs) /
+        (1000 * 60 * 60 * 1000);
+      const printer = printers.find((p) => String(p.id) === pid);
+      const name = printer ? printer.name : pid.substring(0, 10);
+      console.log(`  ${name} (${pid.substring(0, 10)}...):`);
+      console.log(
+        `    Print: ${printHours.toFixed(2)}h × ${wattPrint}W = ${((wattPrint * printHours) / 1000).toFixed(3)} kWh`,
+      );
+      console.log(
+        `    Idle: ${idleHours.toFixed(2)}h × ${wattIdle}W = ${((wattIdle * idleHours) / 1000).toFixed(3)} kWh`,
+      );
+      console.log(`    Total: ${kwh.toFixed(3)} kWh`);
+      kwhTotal += kwh;
+    });
+    console.log(`  === GRAND TOTAL: ${kwhTotal.toFixed(3)} kWh ===`);
+  } else {
+    // For single printer - use existing calculation
+    const wattPrint = getPrinterWattage(printerIdStr, true);
+    const wattIdle = getPrinterWattage(printerIdStr, false);
+    kwhTotal = (wattPrint * totalPrintMs + wattIdle * totalIdleMs) / (1000 * 60 * 60 * 1000);
+
+    const printHours = totalPrintMs / (1000 * 60 * 60);
+    const idleHours = totalIdleMs / (1000 * 60 * 60);
+    console.log(`=== SINGLE PRINTER ENERGY (${printerIdStr.substring(0, 10)}...) ===`);
+    console.log(
+      `  Print: ${printHours.toFixed(2)}h × ${wattPrint}W = ${((wattPrint * printHours) / 1000).toFixed(3)} kWh`,
+    );
+    console.log(
+      `  Idle: ${idleHours.toFixed(2)}h × ${wattIdle}W = ${((wattIdle * idleHours) / 1000).toFixed(3)} kWh`,
+    );
+    console.log(`  Total: ${kwhTotal.toFixed(3)} kWh`);
+  }
+
+  const energyCost = kwhTotal * (analytics.energyCostPerKwh || 0);
+  const efficiency =
+    totalPrintMs + totalIdleMs > 0 ? (totalPrintMs / (totalPrintMs + totalIdleMs)) * 100 : 0;
+  const days = Math.max(1, Math.round((until - since) / (24 * 60 * 60 * 1000)));
+  const kwhDailyAvg = kwhTotal / days;
+  return { totalPrintMs, totalIdleMs, kwhTotal, energyCost, efficiency, kwhDailyAvg };
+}
+
+function aggregateDailyEnergy(periodKey, printerId, customRange, withRaw) {
+  const { since, until } = getAnalyticsRange(periodKey, customRange);
+  const days = {}; // день → { kwh, printMs, idleMs }
+  const add = (from, to, field, wattage) => {
+    while (from < to) {
+      const end = Math.min(to, new Date(from).setHours(24, 0, 0, 0)); // до местной полуночи
+      const day = getLocalDateString(from);
+      days[day] ??= { kwh: 0, printMs: 0, idleMs: 0 };
+      days[day][field] += end - from;
+      days[day].kwh += (wattage * (end - from)) / (1000 * 60 * 60 * 1000);
+      from = end;
+    }
+  };
+
+  for (const [id, events] of groupAnalyticsEvents(printerId, since, until)) {
+    const printing = getPrinterWattage(id, true);
+    const idle = getPrinterWattage(id, false);
+    // До первого события состояние неизвестно; принтер без связи не считаем
+    events.forEach((e, i) => {
+      if (e.to === 'offline') return;
+      const to = events[i + 1]?.ts ?? until;
+      if (e.to === 'printing') add(e.ts, to, 'printMs', printing);
+      else add(e.ts, to, 'idleMs', idle);
+    });
+  }
+
+  return Object.keys(days)
+    .sort()
+    .map((day) => (withRaw ? { day, ...days[day] } : { day, kwh: days[day].kwh }));
+}
+
+/** События за период по принтерам: Map id → события по времени; printerId 'all' — все принтеры. */
+function groupAnalyticsEvents(printerId, since, until) {
+  const selected = String(printerId);
+  const groups = new Map();
+  for (const e of analytics.events) {
+    if (e.ts < since || e.ts > until) continue;
+    const id = String(e.printerId);
+    if (selected !== 'all' && id !== selected) continue;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(e);
+  }
+  for (const events of groups.values()) events.sort((a, b) => a.ts - b.ts);
+  return groups;
+}
+
+// Helper function to destroy chart instance if exists
+function destroyChart(chartId) {
+  if (chartInstances[chartId]) {
+    chartInstances[chartId].destroy();
+    delete chartInstances[chartId];
+  }
+
+  // Reset canvas size to prevent accumulation
+  const canvas = document.getElementById(chartId);
+  if (canvas) {
+    // Clear the canvas context
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    // Remove inline width/height that Chart.js may have set
+    canvas.removeAttribute('width');
+    canvas.removeAttribute('height');
+
+    // Reset style to allow proper resizing
+    canvas.style.width = '';
+    canvas.style.height = '';
+  }
+}
+
+function drawEnergyChart(canvasId, series) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+
+  destroyChart(canvasId);
+
+  if (!series || series.length === 0) {
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#666';
+    ctx.font = '14px sans-serif';
+    ctx.fillText('No data', 10, 20);
+    return;
+  }
+
+  const labels = series.map((s) => {
+    const date = new Date(s.day);
+    return date.toLocaleDateString(currentLang, { month: 'short', day: 'numeric' });
+  });
+
+  const data = series.map((s) => s.kwh.toFixed(2));
+
+  chartInstances[canvasId] = new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          label: t('energy_consumption_kwh'),
+          data: data,
+          backgroundColor: 'rgba(52, 152, 219, 0.7)',
+          borderColor: 'rgba(52, 152, 219, 1)',
+          borderWidth: 2,
+          borderRadius: 4,
+          maxBarThickness: 60, // Limit bar width
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          display: true,
+          labels: { color: '#ccc', font: { size: 12 } },
+        },
+        tooltip: {
+          backgroundColor: 'rgba(0, 0, 0, 0.8)',
+          titleColor: '#fff',
+          bodyColor: '#fff',
+          borderColor: '#3498db',
+          borderWidth: 1,
+          callbacks: {
+            label: function (context) {
+              return `${context.dataset.label}: ${context.parsed.y} kWh`;
+            },
+          },
+        },
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          ticks: { color: '#888', font: { size: 11 } },
+          grid: { color: 'rgba(255, 255, 255, 0.1)' },
+        },
+        x: {
+          ticks: { color: '#888', font: { size: 11 }, maxRotation: 45, minRotation: 0 },
+          grid: { display: false },
+        },
+      },
+      // Control bar sizing
+      categoryPercentage: 0.8,
+      barPercentage: 0.7,
+    },
+  });
+}
+
+function drawEfficiencyLine(canvasId, series) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+
+  destroyChart(canvasId);
+
+  if (!series || series.length === 0) return;
+
+  const labels = series.map((s) => {
+    const date = new Date(s.day);
+    return date.toLocaleDateString(currentLang, { month: 'short', day: 'numeric' });
+  });
+
+  const data = series.map((s) => s.eff.toFixed(1));
+
+  chartInstances[canvasId] = new Chart(canvas, {
+    type: 'line',
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          label: t('kpi_efficiency'),
+          data: data,
+          borderColor: 'rgba(142, 68, 173, 1)',
+          backgroundColor: 'rgba(142, 68, 173, 0.1)',
+          borderWidth: 3,
+          fill: true,
+          tension: 0.4,
+          pointRadius: 4,
+          pointBackgroundColor: 'rgba(142, 68, 173, 1)',
+          pointBorderColor: '#fff',
+          pointBorderWidth: 2,
+          pointHoverRadius: 6,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          display: true,
+          labels: { color: '#ccc', font: { size: 12 } },
+        },
+        tooltip: {
+          backgroundColor: 'rgba(0, 0, 0, 0.8)',
+          titleColor: '#fff',
+          bodyColor: '#fff',
+          borderColor: '#8e44ad',
+          borderWidth: 1,
+          callbacks: {
+            label: function (context) {
+              return `${context.dataset.label}: ${context.parsed.y}%`;
+            },
+          },
+        },
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          max: 100,
+          ticks: {
+            color: '#888',
+            font: { size: 11 },
+            callback: function (value) {
+              return value + '%';
+            },
+          },
+          grid: { color: 'rgba(255, 255, 255, 0.1)' },
+        },
+        x: {
+          ticks: { color: '#888', font: { size: 11 }, maxRotation: 45, minRotation: 0 },
+          grid: { display: false },
+        },
+      },
+    },
+  });
+}
+
+function aggregateDailyEfficiency(periodKey, printerId, customRange) {
+  const daily = aggregateDailyEnergy(periodKey, printerId, customRange, true);
+  return daily.map((d) => {
+    const total = (d.printMs || 0) + (d.idleMs || 0);
+    const eff = total > 0 ? (d.printMs / total) * 100 : 0;
+    return { day: d.day, eff };
+  });
+}
+
+// Draw combined efficiency chart: print/idle time + efficiency line
+function drawEfficiencyComboChart(canvasId, series) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+
+  destroyChart(canvasId);
+
+  if (!series || series.length === 0) return;
+
+  const labels = series.map((s) => {
+    const date = new Date(s.day);
+    return date.toLocaleDateString(currentLang, { month: 'short', day: 'numeric' });
+  });
+
+  const printHours = series.map((s) => (s.printMs / (1000 * 60 * 60)).toFixed(2));
+  const idleHours = series.map((s) => (s.idleMs / (1000 * 60 * 60)).toFixed(2));
+  const effData = series.map((s) => {
+    const total = s.printMs + s.idleMs;
+    return total > 0 ? ((s.printMs / total) * 100).toFixed(1) : 0;
+  });
+
+  chartInstances[canvasId] = new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          label: t('kpi_print_time'),
+          data: printHours,
+          backgroundColor: 'rgba(46, 204, 113, 0.7)',
+          borderColor: 'rgba(46, 204, 113, 1)',
+          borderWidth: 2,
+          borderRadius: 4,
+          maxBarThickness: 50, // Limit bar width
+          yAxisID: 'y',
+        },
+        {
+          label: t('kpi_idle_time'),
+          data: idleHours,
+          backgroundColor: 'rgba(52, 152, 219, 0.7)',
+          borderColor: 'rgba(52, 152, 219, 1)',
+          borderWidth: 2,
+          borderRadius: 4,
+          maxBarThickness: 50, // Limit bar width
+          yAxisID: 'y',
+        },
+        {
+          label: t('kpi_efficiency'),
+          data: effData,
+          type: 'line',
+          borderColor: 'rgba(241, 196, 15, 1)',
+          backgroundColor: 'rgba(241, 196, 15, 0.1)',
+          borderWidth: 3,
+          fill: false,
+          tension: 0.4,
+          pointRadius: 5,
+          pointBackgroundColor: 'rgba(241, 196, 15, 1)',
+          pointBorderColor: '#fff',
+          pointBorderWidth: 2,
+          pointHoverRadius: 7,
+          yAxisID: 'y1',
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: {
+        mode: 'index',
+        intersect: false,
+      },
+      plugins: {
+        legend: {
+          display: true,
+          labels: { color: '#ccc', font: { size: 12 } },
+        },
+        tooltip: {
+          backgroundColor: 'rgba(0, 0, 0, 0.8)',
+          titleColor: '#fff',
+          bodyColor: '#fff',
+          borderColor: '#00d4ff',
+          borderWidth: 1,
+          callbacks: {
+            label: function (context) {
+              if (context.dataset.yAxisID === 'y1') {
+                return `${context.dataset.label}: ${context.parsed.y}%`;
+              }
+              return `${context.dataset.label}: ${context.parsed.y} ${t('time_h')}`;
+            },
+          },
+        },
+      },
+      scales: {
+        y: {
+          type: 'linear',
+          display: true,
+          position: 'left',
+          beginAtZero: true,
+          ticks: {
+            color: '#888',
+            font: { size: 11 },
+            callback: function (value) {
+              return `${value} ${t('time_h')}`;
+            },
+          },
+          grid: { color: 'rgba(255, 255, 255, 0.1)' },
+          title: {
+            display: true,
+            text: t('hours'),
+            color: '#888',
+          },
+        },
+        y1: {
+          type: 'linear',
+          display: true,
+          position: 'right',
+          beginAtZero: true,
+          max: 100,
+          ticks: {
+            color: '#888',
+            font: { size: 11 },
+            callback: function (value) {
+              return value + '%';
+            },
+          },
+          grid: { drawOnChartArea: false },
+          title: {
+            display: true,
+            text: t('kpi_efficiency'),
+            color: '#888',
+          },
+        },
+        x: {
+          ticks: { color: '#888', font: { size: 11 }, maxRotation: 45, minRotation: 0 },
+          grid: { display: false },
+        },
+      },
+      // Control bar sizing
+      categoryPercentage: 0.8,
+      barPercentage: 0.7,
+    },
+  });
+}
+
+// Get wattage for a specific printer (not "all")
+function getPrinterWattage(printerId, printing) {
+  const w = analytics.wattageByPrinter[printerId];
+  if (w && typeof w === 'object') {
+    return printing ? w.print || 120 : w.idle || 8;
+  }
+  return printing ? 120 : 8;
+}
+
+// DEPRECATED: For backward compatibility in aggregateDailyEnergy
+function averageWattage(printerId, printing) {
+  return getPrinterWattage(printerId, printing);
+}
+
+function formatDuration(ms) {
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const seconds = `${sec} ${t('time_s')}`;
+  if (h > 0) return `${h} ${t('time_h')} ${m} ${t('time_m')} ${seconds}`;
+  if (m > 0) return `${m} ${t('time_m')} ${seconds}`;
+  return seconds;
+}
+
+function updatePrinterDisplay(printer) {
+  const card = printerCards.get(String(printer.id));
+  if (!card) return;
+
+  const status = printer.status || 'offline';
+  const connection = printer.connectionType ? ` (${printer.connectionType})` : '';
+  const progress = getProgress(printer);
+  const { values } = card;
+  // Меняем только то, что отличается от показанного
+  const show = (field, value, apply) => {
+    if (values[field] === value) return;
+    values[field] = value;
+    if (apply) apply(value);
+    else card[field].textContent = value;
+  };
+
+  show('name', printer.name);
+  show('type', printer.type === 'bambu' ? '🎋 Bambu Lab' : '🖨️ Klipper');
+  show('ip', printer.ip);
+  show('state', getStateText(printer));
+  show('file', getFileName(printer));
+  show('temp', getTemperatures(printer), (html) => {
+    card.temp.innerHTML = html;
+  });
+  show('updated', printer.lastUpdate ? formatTime(printer.lastUpdate) : '', (time) => {
+    card.updated.textContent = time;
+    card.updated.parentElement.hidden = !time;
+  });
+  show('status', getStatusText(printer.status) + connection);
+  show('progress', progress, () => {
+    card.progress.textContent = progress;
+    card.progress.classList.toggle('progress-100-animation', progress === '100%');
+  });
+  // Цвет карточки, метки и процента задаёт класс состояния
+  show('class', status, () => {
+    card.root.className = `printer-card ${status}`;
+    card.status.className = `printer-status status-${status}`;
+  });
+}
+
+function getStatusText(status) {
+  // Защита от undefined
+  if (!status) return t('offline');
+  return t(status);
+}
+
+function getStateText(printer) {
+  if (printer.status === 'offline') {
+    return t('printer_offline');
+  }
+
+  // Поддержка Bambu Lab принтеров
+  if (printer.type === 'bambu') {
+    const gcodeState = printer.data?.gcode_state;
+
+    const stateMap = {
+      IDLE: t('ready_state'),
+      RUNNING: t('printing_state'),
+      PAUSE: t('paused_state'),
+      FAILED: t('error_state'),
+      FINISH: t('complete_state'),
+    };
+
+    return stateMap[gcodeState] || t('ready_state');
+  }
+
+  // Поддержка Klipper принтеров (оригинальный код)
+  const printStats = printer.data.print_stats || {};
+  const state = printStats.state || 'unknown';
+
+  if (printer.status === 'printing' && state !== 'printing') {
+    return t('printing_state');
+  }
+
+  const stateMap = {
+    ready: t('ready_state'),
+    printing: t('printing_state'),
+    paused: t('paused_state'),
+    error: t('error_state'),
+    complete: t('complete_state'),
+    cancelled: t('cancelled_state'),
+    standby: t('standby_state'),
+  };
+
+  return stateMap[state] || t('ready_state');
+}
+
+function getFileName(printer) {
+  if (printer.status === 'offline') {
+    return t('no_connection');
+  }
+
+  // Поддержка Bambu Lab принтеров
+  if (printer.type === 'bambu') {
+    const filename = printer.data?.print?.filename || printer.data?.print?.subtask_name;
+
+    if (!filename || filename === 'null' || filename === '' || filename === null) {
+      return t('no_file');
+    }
+
+    try {
+      const shortName = filename.split('/').pop().split('\\').pop();
+      return shortName.length > 25 ? shortName.substring(0, 25) + '...' : shortName;
+    } catch (error) {
+      console.log('Error parsing Bambu filename:', error);
+      return filename && filename.length > 25
+        ? filename.substring(0, 25) + '...'
+        : filename || t('no_file');
+    }
+  }
+
+  // Поддержка Klipper принтеров (оригинальный код)
+  // Защита от undefined printer.data
+  const printStats = (printer.data && printer.data.print_stats) || {};
+  const virtualSdcard = (printer.data && printer.data.virtual_sdcard) || {};
+
+  let filename = printStats.filename;
+
+  if (
+    (!filename || filename === 'null' || filename === '' || filename === null) &&
+    virtualSdcard.file_path
+  ) {
+    filename = virtualSdcard.file_path;
+  }
+
+  const emptyFilenameValues = [null, undefined, '', 'null', 'None', 'none'];
+  if (emptyFilenameValues.includes(filename)) {
+    return t('no_file');
+  }
+
+  try {
+    const shortName = filename.split('/').pop().split('\\').pop();
+    return shortName.length > 25 ? shortName.substring(0, 25) + '...' : shortName;
+  } catch (error) {
+    console.log('Error parsing filename:', error);
+    return filename && filename.length > 25
+      ? filename.substring(0, 25) + '...'
+      : filename || t('no_file');
+  }
+}
+
+function getProgress(printer) {
+  if (printer.status === 'offline') {
+    return 'N/A';
+  }
+
+  // Поддержка Bambu Lab принтеров
+  if (printer.type === 'bambu') {
+    const progress = printer.data?.print?.progress || 0;
+    return `${Math.round(progress)}%`;
+  }
+
+  // Поддержка Klipper принтеров (оригинальный код)
+  const displayProgress = printer.data.display_status?.progress;
+  const virtualSdcardProgress = printer.data.virtual_sdcard?.progress;
+
+  const progress = displayProgress !== undefined ? displayProgress : virtualSdcardProgress;
+
+  if (progress === undefined || progress === null) return '0%';
+
+  const percentage = Math.round(progress * 100);
+  return `${percentage}%`;
+}
+
+// Ниже этих температур принтер можно выключать: сопло уже не забьётся и не обожжёт
+const SAFE_TEMPERATURE = { nozzle: 50, bed: 40, chamber: 40 };
+
+/**
+ * Температура; красная, пока нагреватель включён (задана цель)
+ * или пока он не остыл до безопасной температуры safeLimit.
+ */
+function heaterTemperatureHtml(text, temperature, target, safeLimit = Infinity, sensorKey = '') {
+  // У temperature_fan цель — порог охлаждения, а не нагрев
+  const heating = target > 0 && !sensorKey.startsWith('temperature_fan ');
+  if (!heating && !(temperature > safeLimit)) return text;
+  return `<span style="color: #ff4444; font-weight: bold;">${text}</span>`;
+}
+
+/** Температура сопла (0 — неизвестна). */
+function getNozzleTemperature(printer) {
+  const temperature =
+    printer.type === 'bambu' ? printer.data?.temps?.nozzle : printer.data?.extruder?.temperature;
+  return printer.status === 'offline' ? 0 : Number(temperature) || 0;
+}
+
+function getTemperatures(printer) {
+  if (printer.status === 'offline') {
+    return t('no_data');
+  }
+
+  // Поддержка Bambu Lab принтеров
+  if (printer.type === 'bambu') {
+    const temps = printer.data?.temps || {};
+    const nozzleTemp = Math.round(temps.nozzle || 0);
+    const nozzleTarget = temps.nozzle_target > 0 ? temps.nozzle_target : '';
+    const bedTemp = Math.round(temps.bed || 0);
+    const bedTarget = temps.bed_target > 0 ? temps.bed_target : '';
+    const chamberTemp =
+      temps.chamber !== null && temps.chamber !== undefined ? Math.round(temps.chamber) : null;
+
+    let extruderHtml = `${t('nozzle')} ${heaterTemperatureHtml(`${nozzleTemp}°C`, nozzleTemp, nozzleTarget, SAFE_TEMPERATURE.nozzle)}`;
+    if (nozzleTarget) {
+      extruderHtml += ` / ${nozzleTarget}°C`;
+    }
+
+    let result = extruderHtml;
+
+    result += ` | ${t('bed')} ${heaterTemperatureHtml(`${bedTemp}°C`, bedTemp, bedTarget, SAFE_TEMPERATURE.bed)}`;
+    if (bedTarget) {
+      result += ` / ${bedTarget}°C`;
+    }
+
+    if (chamberTemp !== null) {
+      result += ` | ${t('chamber')} ${heaterTemperatureHtml(`${chamberTemp}°C`, chamberTemp, 0, SAFE_TEMPERATURE.chamber)}`;
+    }
+
+    return result;
+  }
+
+  // Поддержка Klipper принтеров (оригинальный код)
+  const extruder = printer.data.extruder || {};
+  const bed = printer.data.heater_bed || {};
+
+  const extruderTemp = parseFloat(extruder.temperature) || 0;
+  const extruderTarget = extruder.target > 0 ? extruder.target : '';
+  const bedTemp = parseFloat(bed.temperature) || 0;
+  const bedTarget = bed.target > 0 ? bed.target : '';
+
+  let extruderHtml = `${t('nozzle')} ${heaterTemperatureHtml(`${extruderTemp.toFixed(1)}°C`, extruderTemp, extruderTarget, SAFE_TEMPERATURE.nozzle)}`;
+  if (extruderTarget) {
+    extruderHtml += ` / ${extruderTarget}°C`;
+  }
+
+  let result = extruderHtml;
+
+  result += ` | ${t('bed')} ${heaterTemperatureHtml(`${bedTemp.toFixed(1)}°C`, bedTemp, bedTarget, SAFE_TEMPERATURE.bed)}`;
+  if (bedTarget) {
+    result += ` / ${bedTarget}°C`;
+  }
+
+  const chamberTemp = getChamberTemperature(printer);
+  if (chamberTemp) {
+    result += ` | ${chamberTemp}`;
+  }
+
+  return result;
+}
+
+function getChamberTemperature(printer) {
+  // Функция для проверки, является ли датчик MCU
+  function isMCUSensor(sensorKey, label) {
+    const key = (sensorKey || '').toLowerCase();
+    const lbl = (label || '').toLowerCase();
+    return (
+      key.includes('mcu') ||
+      key.includes('mainboard') ||
+      key.includes('board') ||
+      lbl.includes('mcu') ||
+      lbl.includes('mainboard') ||
+      lbl.includes('board')
+    );
+  }
+
+  // Функция для форматирования температуры с предупреждениями
+  function formatTemperature(temp, label, sensorKey, target) {
+    const tempValue = Number(temp).toFixed(1);
+    const isMCU = isMCUSensor(sensorKey, label);
+
+    // MCU > 60°C: красный и крупнее
+    if (isMCU && temp > 60) {
+      const tempHtml = `<span style="color: #ff4444; font-size: 1.25em; font-weight: bold;">${tempValue}°C</span>`;
+      if (target && target > 0) {
+        return `${label}: ${tempHtml} / ${Number(target).toFixed(1)}°C`;
+      }
+      return `${label}: ${tempHtml}`;
+    }
+
+    // Обычное отображение
+    const safeLimit = matchName(sensorKey) ? SAFE_TEMPERATURE.chamber : Infinity;
+    const tempHtml = heaterTemperatureHtml(`${tempValue}°C`, temp, target, safeLimit, sensorKey);
+    if (target && target > 0) {
+      return `${label}: ${tempHtml} / ${Number(target).toFixed(1)}°C`;
+    }
+    return `${label}: ${tempHtml}`;
+  }
+
+  // Если пользователь выбрал custom сенсоры, используем их
+  if (printer.customTempSensors && printer.customTempSensors.length > 0) {
+    const results = [];
+
+    for (const sensor of printer.customTempSensors) {
+      const sensorData = printer.data[sensor.key];
+      if (sensorData) {
+        const temp = sensorData.temperature ?? sensorData.temp ?? sensorData.value;
+        if (temp !== undefined && temp !== null) {
+          const target = sensorData.target;
+          results.push(formatTemperature(temp, sensor.label, sensor.key, target));
+        }
+      }
+    }
+
+    return results.length > 0 ? results.join(' | ') : null;
+  }
+
+  // Fallback: старый метод автоматического поиска (для совместимости со старыми принтерами)
+  function matchName(name) {
+    const n = (name || '').toLowerCase();
+    return (
+      n.includes('chamber') ||
+      n.includes('enclosure') ||
+      n.includes('case') ||
+      n.includes('chamber_temp') ||
+      name === 'Chamber Temp'
+    );
+  }
+
+  // Проходим по всем ключам в printer.data
+  for (const [key, value] of Object.entries(printer.data)) {
+    // Ищем объекты temperature_sensor, temperature_fan, heater_generic
+    if (
+      key.startsWith('temperature_sensor ') ||
+      key.startsWith('temperature_fan ') ||
+      key.startsWith('heater_generic ')
+    ) {
+      const temp = value && (value.temperature ?? value.temp ?? value.value);
+
+      // Если имя подходит и температура валидна
+      if (matchName(key) && temp !== undefined && temp !== null && temp > 0) {
+        console.log(`🌡️ ${printer.name} - Chamber temperature found in "${key}": ${temp}°C`);
+
+        // Если есть target (для heater_generic)
+        const target = value.target;
+        const tempHtml = heaterTemperatureHtml(
+          `${Number(temp).toFixed(1)}°C`,
+          temp,
+          target,
+          SAFE_TEMPERATURE.chamber,
+          key,
+        );
+        if (target && target > 0) {
+          return `${t('chamber')} ${tempHtml} / ${Number(target).toFixed(1)}°C`;
+        }
+
+        return `${t('chamber')} ${tempHtml}`;
+      }
+    }
+  }
+
+  return null;
+}
+
+function formatTime(date) {
+  return date ? date.toLocaleTimeString() : t('never');
+}
+
+function generateId() {
+  return Date.now().toString(36) + Math.random().toString(36).substr(2);
+}
+
+const EVENT_LOG_LIMIT = 3000; // строк
+let eventLogScroll = null;
+
+/** Прокручивает журнал вниз — один раз на пачку сообщений и только когда он виден. */
+function scrollEventLog() {
+  if (document.getElementById('eventLogSection').hidden) return;
+  eventLogScroll ??= requestAnimationFrame(() => {
+    eventLogScroll = null;
+    const consoleElement = document.getElementById('messageConsole');
+    consoleElement.scrollTop = consoleElement.scrollHeight;
+  });
+}
+
+function addConsoleMessage(message, type = 'info') {
+  const consoleElement = document.getElementById('messageConsole');
+  if (!consoleElement) return;
+
+  const messageElement = document.createElement('div');
+  messageElement.className = `console-message console-${type}`;
+  messageElement.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+
+  consoleElement.appendChild(messageElement);
+  if (consoleElement.childElementCount > EVENT_LOG_LIMIT) consoleElement.firstElementChild.remove();
+  scrollEventLog();
+}
+
+function clearConsole() {
+  const consoleElement = document.getElementById('messageConsole');
+  if (consoleElement) consoleElement.innerHTML = '';
+}
+
+function exportLogs() {
+  const consoleElement = document.getElementById('messageConsole');
+  if (!consoleElement) return;
+
+  const logs = consoleElement.innerText;
+  const blob = new Blob([logs], { type: 'text/plain' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `3d-printer-logs-${new Date().toISOString().slice(0, 19)}.txt`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function exportAnalytics() {
+  try {
+    // Получаем версию приложения
+    const appVersion = await window.electronAPI.getAppVersion();
+
+    // Получаем текущие фильтры из UI
+    const period = document.getElementById('analyticsPeriod')?.value || '7d';
+    const printerId = document.getElementById('analyticsPrinter')?.value || 'all';
+
+    // Получаем custom range если установлен
+    let customRange = null;
+    if (period === 'custom') {
+      const fromStr = document.getElementById('analyticsFrom')?.value;
+      const toStr = document.getElementById('analyticsTo')?.value;
+      if (fromStr && toStr) {
+        customRange = {
+          from: new Date(fromStr).getTime(),
+          to: new Date(toStr + 'T23:59:59').getTime(),
+        };
+      }
+    }
+
+    // Вычисляем статистику для текущих фильтров
+    const stats = computeAnalytics(period, printerId, customRange);
+
+    // Получаем информацию о принтерах
+    const printersInfo = printers.map((p) => ({
+      id: p.id,
+      name: p.name,
+      type: p.type,
+      ip: p.ip,
+      wattage: analytics.wattageByPrinter[p.id] || { print: 120, idle: 8 },
+    }));
+
+    // Получаем комментарии к неэффективности
+    const inefficiencyComments = {};
+    Object.keys(localStorage).forEach((key) => {
+      if (key.startsWith('ineff-comment-')) {
+        inefficiencyComments[key] = localStorage.getItem(key);
+      }
+    });
+
+    // Формируем полный экспорт
+    const exportData = {
+      exportInfo: {
+        version: '1.0',
+        appVersion: appVersion,
+        exportDate: new Date().toISOString(),
+        exportTimestamp: Date.now(),
+        language: BROWSER_LANGUAGE || 'en',
+      },
+      filters: {
+        period: period,
+        printerId: printerId,
+        printerName:
+          printerId === 'all'
+            ? 'All Printers'
+            : printers.find((p) => String(p.id) === String(printerId))?.name || 'Unknown',
+        customRange: customRange
+          ? {
+              from: new Date(customRange.from).toISOString(),
+              to: new Date(customRange.to).toISOString(),
+            }
+          : null,
+      },
+      statistics: {
+        totalPrintTime: stats.printTime,
+        totalIdleTime: stats.idleTime,
+        efficiency: stats.efficiency,
+        energyConsumption: stats.energyKwh,
+        energyCost: stats.energyCost,
+        totalEvents: stats.totalEvents,
+        printingEvents: stats.printingEvents,
+        completeEvents: stats.completeEvents,
+        errorEvents: stats.errorEvents,
+        pauseEvents: stats.pauseEvents,
+      },
+      printers: printersInfo,
+      analyticsSettings: {
+        energyCostPerKwh: analytics.energyCostPerKwh,
+        currency: analytics.currency,
+        wattageByPrinter: analytics.wattageByPrinter,
+      },
+      rawEvents: analytics.events.map((e) => ({
+        printerId: e.printerId,
+        printerName:
+          printers.find((p) => String(p.id) === String(e.printerId))?.name ||
+          `Printer ${e.printerId}`,
+        timestamp: new Date(e.ts).toISOString(),
+        timestampMs: e.ts,
+        fromStatus: e.from,
+        toStatus: e.to,
+      })),
+      inefficiencyComments: inefficiencyComments,
+      systemInfo: {
+        totalPrinters: printers.length,
+        totalAnalyticsEvents: analytics.events.length,
+        dataRetentionDays: 90,
+      },
+    };
+
+    // Создаем JSON строку с форматированием для читаемости
+    const jsonStr = JSON.stringify(exportData, null, 2);
+
+    // Создаем blob и скачиваем файл
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+
+    // Формируем имя файла с датой и временем
+    const now = new Date();
+    const dateStr = now.toISOString().slice(0, 19).replace(/:/g, '-');
+    a.download = `3DC-analytics-export-${dateStr}.json`;
+
+    a.click();
+    URL.revokeObjectURL(url);
+
+    addConsoleMessage('📥 ' + t('analytics_exported'), 'success');
+  } catch (error) {
+    console.error('Error exporting analytics:', error);
+    addConsoleMessage(`❌ ${t('export_analytics_error')} ${error.message}`, 'error');
+  }
+}
+
+async function testAllConnections() {
+  addConsoleMessage(t('testing_all'), 'info');
+
+  await Promise.all(
+    printers.map((printer) =>
+      queuePrinterTask(printer, 'test', (item) => testPrinterConnection(item, true)),
+    ),
+  );
+
+  addConsoleMessage(t('testing_complete'), 'info');
+}
+
+function updatePollingInterval(seconds) {
+  currentPollingInterval = parseInt(seconds);
+  addConsoleMessage(`${t('interval_changed')} ${seconds / 1000} ${t('seconds')}`, 'info');
+  // Перезапускаем интервалы с новым значением
+  startPeriodicUpdates();
+}
+
+async function savePrintersToStorage() {
+  const printersData = await Promise.all(
+    printers.map(async (p) => {
+      const data = {
+        id: p.id,
+        name: p.name,
+        ip: p.ip,
+        type: p.type || 'klipper',
+        order: p.order,
+        addedAt: p.addedAt || Date.now(),
+      };
+
+      // Klipper-specific fields
+      if (p.type === 'klipper' || !p.type) {
+        data.port = p.port;
+        data.webPort = p.webPort;
+        // Сохраняем настройки температурных датчиков
+        if (p.customTempSensors) {
+          data.customTempSensors = p.customTempSensors;
+        }
+      }
+
+      // Bambu Lab-specific fields - шифруем чувствительные данные
+      if (p.type === 'bambu') {
+        // Шифруем accessCode и serialNumber для безопасности
+        if (window.electronAPI && window.electronAPI.encrypt) {
+          data.accessCode = await window.electronAPI.encrypt(p.accessCode);
+          data.serialNumber = await window.electronAPI.encrypt(p.serialNumber);
+        } else {
+          // Fallback для localStorage (без шифрования)
+          data.accessCode = p.accessCode;
+          data.serialNumber = p.serialNumber;
+        }
+        // Сохраняем предпочитаемый протокол для быстрого подключения
+        if (p.preferredProtocol) {
+          data.preferredProtocol = p.preferredProtocol;
+        }
+      }
+
+      // Klipper - шифруем данные авторизации
+      if (p.type === 'klipper' && window.electronAPI && window.electronAPI.encrypt) {
+        data.authSave = p.authSave !== false;
+      }
+      if (data.authSave) {
+        if (p.authUsername) {
+          data.authUsername = await window.electronAPI.encrypt(p.authUsername);
+        }
+        if (p.authPassword) {
+          data.authPassword = await window.electronAPI.encrypt(p.authPassword);
+        }
+        if (p.authToken) {
+          data.authToken = await window.electronAPI.encrypt(p.authToken);
+        }
+      }
+
+      // Smart Plugs settings - сохраняем настройки умных розеток
+      if (p.tuyaDeviceId) {
+        data.tuyaDeviceId = p.tuyaDeviceId;
+      }
+      if (p.haEntityId) {
+        data.haEntityId = p.haEntityId;
+      }
+      if (p.autoShutdownEnabled !== undefined) {
+        data.autoShutdownEnabled = p.autoShutdownEnabled;
+      }
+      if (p.autoShutdownDelay !== undefined) {
+        data.autoShutdownDelay = p.autoShutdownDelay;
+      }
+      if (p.autoShutdownError !== undefined) {
+        data.autoShutdownError = p.autoShutdownError;
+      }
+      if (p.autoShutdownOverheat !== undefined) {
+        data.autoShutdownOverheat = p.autoShutdownOverheat;
+      }
+
+      return data;
+    }),
+  );
+
+  if (window.electronAPI && window.electronAPI.storeSet) {
+    await window.electronAPI.storeSet('printers', printersData);
+    syncPrinterTabs();
+    // Очищаем localStorage чтобы избежать конфликтов
+    localStorage.removeItem('3d-printer-printers');
+  } else {
+    localStorage.setItem('3d-printer-printers', JSON.stringify(printersData));
+  }
+
+}
+
+async function loadPrintersFromStorage() {
+  let printersData = [];
+  if (window.electronAPI && window.electronAPI.storeGet) {
+    printersData = await window.electronAPI.storeGet('printers', []);
+
+    // Миграция из localStorage (только если electron-store пустой)
+    if (!printersData || printersData.length === 0) {
+      const legacy = localStorage.getItem('3d-printer-printers');
+      if (legacy) {
+        try {
+          printersData = JSON.parse(legacy);
+          await window.electronAPI.storeSet('printers', printersData);
+          // Очищаем localStorage после успешной миграции
+          localStorage.removeItem('3d-printer-printers');
+          console.log('[Storage] Migrated printers from localStorage to electron-store');
+        } catch (e) {
+          console.error('[Storage] Failed to migrate from localStorage:', e);
+        }
+      }
+    }
+  } else {
+    const stored = localStorage.getItem('3d-printer-printers');
+    printersData = stored ? JSON.parse(stored) : [];
+  }
+
+  // Дешифруем чувствительные данные Bambu Lab + миграция поля addedAt
+  printers = await Promise.all(
+    (printersData || []).map(async (p, index) => {
+      const printer = {
+        ...p,
+        status: 'offline',
+        data: {},
+        lastUpdate: null,
+        connectionType: null,
+        order: p.order !== undefined ? p.order : index,
+        // Миграция: если нет addedAt — расставляем по текущему порядку
+        addedAt: p.addedAt || Date.now() - (printersData.length - index) * 1000,
+        // Сбрасываем флаг авторизации при загрузке
+        requiresAuth: false,
+        // Инициализируем флаг успешного подключения без авторизации
+        hasConnectedWithoutAuth: false,
+      };
+
+      // Дешифруем accessCode и serialNumber для Bambu Lab принтеров
+      if (p.type === 'bambu') {
+        if (window.electronAPI && window.electronAPI.decrypt) {
+          if (p.accessCode) {
+            printer.accessCode = await window.electronAPI.decrypt(p.accessCode);
+          }
+          if (p.serialNumber) {
+            printer.serialNumber = await window.electronAPI.decrypt(p.serialNumber);
+          }
+        }
+      }
+
+      // Дешифруем данные авторизации для Klipper
+      if (p.type === 'klipper' && window.electronAPI && window.electronAPI.decrypt) {
+        if (p.authUsername) {
+          printer.authUsername = await window.electronAPI.decrypt(p.authUsername);
+        }
+        if (p.authPassword) {
+          printer.authPassword = await window.electronAPI.decrypt(p.authPassword);
+        }
+        if (p.authToken) {
+          printer.authToken = await window.electronAPI.decrypt(p.authToken);
+        }
+        printer.requiresAuth = false;
+      }
+
+      return printer;
+    }),
+  );
+
+  sortPrinters();
+
+  // Обновляем глобальную ссылку для массовой печати
+  window.printers = printers;
+
+  // ПРИНУДИТЕЛЬНО сбрасываем ВСЕ флаги авторизации при загрузке
+  printers.forEach((printer) => {
+    if (printer.type === 'klipper') {
+      printer.requiresAuth = false;
+      // Дополнительно сбрасываем для offline принтеров
+      if (printer.status === 'offline') {
+        printer.requiresAuth = false;
+      }
+      if (!printer.connectionType) {
+        printer.requiresAuth = false;
+      }
+    }
+  });
+}
+
+function startPeriodicUpdates() {
+  // Очищаем старые интервалы, если они существуют
+  if (updateInterval) clearInterval(updateInterval);
+  if (retryInterval) clearInterval(retryInterval);
+
+  // Создаем новые интервалы и сохраняем ссылки
+  updateInterval = setInterval(async () => {
+    for (const printer of printers) {
+      if (printer.type === 'bambu') {
+        // Bambu Lab uses MQTT, request status update
+        if (
+          printer.status !== 'offline' &&
+          window.electronAPI &&
+          window.electronAPI.requestBambuStatus
+        ) {
+          window.electronAPI.requestBambuStatus(printer.id);
+
+          // Также получаем свежие данные и обновляем карточку
+          try {
+            const freshData = await window.electronAPI.getBambuPrinterData(printer.id);
+            if (freshData) {
+              // Обновляем данные принтера
+              printer.data = freshData.data;
+              printer.status = freshData.status;
+              printer.lastUpdate = new Date();
+
+              // Обновляем отображение карточки
+              updatePrinterDisplay(printer);
+              debouncedSortPrinters();
+              debouncedUpdatePrintersCounter();
+
+              // Отправляем данные в web-сервер в правильном формате
+              if (window.electronAPI && window.electronAPI.updatePrinterData) {
+                const printerStatusData = {
+                  state: freshData.status || 'unknown',
+                  stateText: freshData.status || 'Unknown',
+                  progress: freshData.data?.progress || 0,
+                  fileName: freshData.data?.fileName || '',
+                  temps: freshData.data?.temps || { nozzle: 0, bed: 0 },
+                };
+                window.electronAPI.updatePrinterData(printer.id, printerStatusData);
+              }
+            }
+          } catch (error) {
+            console.log('Could not get fresh Bambu data:', error);
+          }
+        } else if (printer.status === 'offline') {
+          // Bambu Lab принтер offline - отправляем offline статус в web-сервер
+          // только при изменении статуса (оптимизация)
+          if (window.electronAPI && window.electronAPI.updatePrinterData) {
+            const offlineStatusData = {
+              state: 'offline',
+              stateText: t('offline'),
+              progress: 0,
+              fileName: '',
+              temps: { nozzle: 0, bed: 0 },
+            };
+            // Отправляем только при изменении статуса
+            window.electronAPI.updatePrinterData(printer.id, offlineStatusData);
+          }
+        }
+      } else if (printer.status === 'offline' || printer.connectionType === 'HTTP') {
+        // Klipper printers use HTTP polling
+        queuePrinterTask(printer, 'poll', updatePrinterData);
+      }
+    }
+  }, currentPollingInterval);
+
+  retryInterval = setInterval(() => {
+    printers.forEach((printer) => {
+      if (printer.status === 'offline') {
+        const dueAt = nextRetryAt[printer.id] || 0;
+        if (Date.now() >= dueAt) {
+          queuePrinterTask(printer, 'poll', testPrinterConnection);
+        }
+      }
+    });
+  }, CONFIG.RETRY_INTERVAL);
+}
+
+// Ответы сотен принтеров идут непрерывно: сортировка и счётчики — один раз на пачку ответов.
+// Таймер не перезапускается, иначе при постоянном потоке он не сработал бы никогда
+const getRefreshDelay = () => Math.min(1000, 100 + printers.length);
+
+function debouncedSortPrinters() {
+  sortDebounceTimer ??= setTimeout(() => {
+    sortDebounceTimer = null;
+    sortPrinters();
+  }, getRefreshDelay());
+}
+
+function debouncedUpdatePrintersCounter() {
+  counterDebounceTimer ??= setTimeout(() => {
+    counterDebounceTimer = null;
+    updatePrintersCounter();
+  }, getRefreshDelay());
+}
+
+// ============================================================================
+// 6. NOTIFICATIONS
+// ============================================================================
+
+// 6.1. Telegram Integration
+
+function openTelegramSettingsModal() {
+  const modal = document.getElementById('telegramSettingsModal');
+  if (modal) {
+    modal.style.display = 'block';
+    loadTelegramSettings();
+  }
+}
+
+function closeTelegramSettingsModal() {
+  const modal = document.getElementById('telegramSettingsModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function openTelegramHelp() {
+  // Вызываем IPC событие для открытия справки из main.js
+  if (window.electronAPI && window.electronAPI.send) {
+    window.electronAPI.send('show-telegram-help');
+  }
+}
+
+async function showTelegramHelpModal() {
+  const modal = document.getElementById('telegramHelpModal');
+  const content = document.getElementById('telegramHelpContent');
+  const title = document.getElementById('telegramHelpTitle');
+
+  console.log('Opening Telegram Help Modal:', { modal, content, title });
+
+  if (!modal || !content) {
+    console.error('Modal elements not found:', { modal, content });
+    return;
+  }
+
+  // Force refresh - clear any cached content
+  content.innerHTML = '';
+
+  // Set title
+  const titleText = t('telegram_help_title');
+  title.textContent = titleText;
+
+  content.innerHTML = getTelegramHelpContent();
+
+  // Update Close button text
+  const closeButton = modal.querySelector(
+    '.modal-footer button[onclick="closeTelegramHelpModal()"]',
+  );
+  if (closeButton) {
+    closeButton.textContent = t('close');
+  }
+
+  modal.style.display = 'block';
+}
+
+function closeTelegramHelpModal() {
+  const modal = document.getElementById('telegramHelpModal');
+  console.log('Closing Telegram Help Modal:', modal);
+  if (modal) modal.style.display = 'none';
+}
+
+async function loadTelegramSettings() {
+  let savedConfig = null;
+  if (window.electronAPI && window.electronAPI.storeGet) {
+    savedConfig = await window.electronAPI.storeGet('telegramConfig', null);
+    if (!savedConfig) {
+      const legacy = localStorage.getItem('telegramConfig');
+      if (legacy) {
+        try {
+          savedConfig = JSON.parse(legacy);
+          await window.electronAPI.storeSet('telegramConfig', savedConfig);
+        } catch {}
+      }
+    }
+  } else {
+    const saved = localStorage.getItem('telegramConfig');
+    savedConfig = saved ? JSON.parse(saved) : null;
+  }
+  if (savedConfig) {
+    telegramConfig = {
+      ...telegramConfig,
+      ...savedConfig,
+      notifications: {
+        ...telegramConfig.notifications,
+        ...savedConfig.notifications,
+      },
+    };
+  }
+
+  const tokenInput = document.getElementById('telegramBotToken');
+  const chatIdInput = document.getElementById('telegramChatId');
+  const enabledInput = document.getElementById('telegramEnabled');
+  const completeInput = document.getElementById('notifyPrintComplete');
+  const startInput = document.getElementById('notifyPrintStart');
+  const errorInput = document.getElementById('notifyPrintError');
+  const pausedInput = document.getElementById('notifyPrintPaused');
+  const offlineInput = document.getElementById('notifyPrinterOffline');
+  const onlineInput = document.getElementById('notifyPrinterOnline');
+  const inefficiencyInput = document.getElementById('notifyInefficiency');
+  const inefficiencyReasonInput = document.getElementById('notifyInefficiencyReason');
+  const inefficiencyGapsInput = document.getElementById('notifyInefficiencyGaps');
+  const inefficiencyPausesInput = document.getElementById('notifyInefficiencyPauses');
+  const programStartInput = document.getElementById('notifyProgramStart');
+  const powerOffInput = document.getElementById('notifyPowerOff');
+  const emergencyShutdownInput = document.getElementById('notifyEmergencyShutdown');
+
+  // Показываем токен бота точками если сохранен
+  if (tokenInput) {
+    if (telegramConfig.botToken) {
+      tokenInput.value = telegramConfig.botToken;
+      tokenInput.dataset.hasSaved = 'true';
+      tokenInput.type = 'password';
+
+      // При фокусе показываем текст
+      tokenInput.addEventListener(
+        'focus',
+        function () {
+          this.type = 'text';
+          this.select();
+        },
+        { once: true },
+      );
+
+      // При потере фокуса снова скрываем
+      tokenInput.addEventListener('blur', function () {
+        if (this.value && this.dataset.hasSaved === 'true') {
+          this.type = 'password';
+        }
+      });
+    } else {
+      tokenInput.value = '';
+    }
+  }
+
+  if (chatIdInput) chatIdInput.value = telegramConfig.chatId || '';
+  if (enabledInput) enabledInput.checked = telegramConfig.enabled;
+  if (completeInput) completeInput.checked = telegramConfig.notifications.printComplete;
+  if (startInput) startInput.checked = telegramConfig.notifications.printStart !== false;
+  if (errorInput) errorInput.checked = telegramConfig.notifications.printError;
+  if (pausedInput) pausedInput.checked = telegramConfig.notifications.printPaused;
+  if (offlineInput) offlineInput.checked = telegramConfig.notifications.printerOffline;
+  if (onlineInput) onlineInput.checked = telegramConfig.notifications.printerOnline;
+  if (inefficiencyInput)
+    inefficiencyInput.checked = telegramConfig.notifications.inefficiency !== false;
+  if (inefficiencyReasonInput)
+    inefficiencyReasonInput.checked = telegramConfig.notifications.inefficiencyReason !== false;
+  if (inefficiencyGapsInput)
+    inefficiencyGapsInput.checked = telegramConfig.notifications.inefficiencyGaps !== false;
+  if (inefficiencyPausesInput)
+    inefficiencyPausesInput.checked = telegramConfig.notifications.inefficiencyPauses !== false;
+  if (programStartInput)
+    programStartInput.checked = telegramConfig.notifications.programStart !== false;
+  if (powerOffInput) powerOffInput.checked = telegramConfig.notifications.powerOff !== false;
+  if (emergencyShutdownInput)
+    emergencyShutdownInput.checked = telegramConfig.notifications.emergencyShutdown !== false;
+
+}
+
+async function saveTelegramSettings() {
+  const tokenInput = document.getElementById('telegramBotToken');
+  const chatIdInput = document.getElementById('telegramChatId');
+  const enabledInput = document.getElementById('telegramEnabled');
+  const completeInput = document.getElementById('notifyPrintComplete');
+  const startInput = document.getElementById('notifyPrintStart');
+  const errorInput = document.getElementById('notifyPrintError');
+  const pausedInput = document.getElementById('notifyPrintPaused');
+  const offlineInput = document.getElementById('notifyPrinterOffline');
+  const onlineInput = document.getElementById('notifyPrinterOnline');
+  const inefficiencyInput = document.getElementById('notifyInefficiency');
+  const inefficiencyReasonInput = document.getElementById('notifyInefficiencyReason');
+  const inefficiencyGapsInput = document.getElementById('notifyInefficiencyGaps');
+  const inefficiencyPausesInput = document.getElementById('notifyInefficiencyPauses');
+  const programStartInput = document.getElementById('notifyProgramStart');
+  const powerOffInput = document.getElementById('notifyPowerOff');
+  const emergencyShutdownInput = document.getElementById('notifyEmergencyShutdown');
+
+  if (tokenInput) {
+    telegramConfig.botToken = tokenInput.value.trim();
+    tokenInput.dataset.hasSaved = 'true';
+  }
+  if (chatIdInput) telegramConfig.chatId = chatIdInput.value.trim();
+  if (enabledInput) telegramConfig.enabled = enabledInput.checked;
+  if (completeInput) telegramConfig.notifications.printComplete = completeInput.checked;
+  if (startInput) telegramConfig.notifications.printStart = startInput.checked;
+  if (errorInput) telegramConfig.notifications.printError = errorInput.checked;
+  if (pausedInput) telegramConfig.notifications.printPaused = pausedInput.checked;
+  if (offlineInput) telegramConfig.notifications.printerOffline = offlineInput.checked;
+  if (onlineInput) telegramConfig.notifications.printerOnline = onlineInput.checked;
+  if (inefficiencyInput) telegramConfig.notifications.inefficiency = inefficiencyInput.checked;
+  if (inefficiencyReasonInput)
+    telegramConfig.notifications.inefficiencyReason = inefficiencyReasonInput.checked;
+  if (inefficiencyGapsInput)
+    telegramConfig.notifications.inefficiencyGaps = inefficiencyGapsInput.checked;
+  if (inefficiencyPausesInput)
+    telegramConfig.notifications.inefficiencyPauses = inefficiencyPausesInput.checked;
+  if (programStartInput) telegramConfig.notifications.programStart = programStartInput.checked;
+  if (powerOffInput) telegramConfig.notifications.powerOff = powerOffInput.checked;
+  if (emergencyShutdownInput)
+    telegramConfig.notifications.emergencyShutdown = emergencyShutdownInput.checked;
+
+  if (window.electronAPI && window.electronAPI.storeSet) {
+    await window.electronAPI.storeSet('telegramConfig', telegramConfig);
+  } else {
+    localStorage.setItem('telegramConfig', JSON.stringify(telegramConfig));
+  }
+  addConsoleMessage('🤖 ' + t('telegram_saved'), 'info');
+  closeTelegramSettingsModal();
+}
+
+async function testTelegramConnection() {
+  if (!telegramConfig.botToken || !telegramConfig.chatId) {
+    addConsoleMessage('❌ ' + t('enter_bot_token_chat_id'), 'error');
+    return;
+  }
+
+  const testMessage = {
+    printerName: t('telegram_test_printer'),
+    printerIP: '192.168.1.100',
+    event: t('telegram_test_event'),
+    message: t('telegram_test_message'),
+  };
+
+  addConsoleMessage('🤖 ' + t('testing_telegram'), 'info');
+
+  const success = await sendTelegramNotification(testMessage);
+  if (success) {
+    addConsoleMessage('✅ ' + t('telegram_test_success'), 'info');
+  } else {
+    addConsoleMessage('❌ ' + t('telegram_test_failed'), 'error');
+  }
+}
+
+// 6.2. Notification Sending
+
+async function sendTelegramNotification(notification) {
+  if (!telegramConfig.enabled || !telegramConfig.botToken || !telegramConfig.chatId) {
+    return false;
+  }
+
+  try {
+    // Формируем заголовок с IP только если он указан и не пустой
+    const header =
+      notification.printerIP && notification.printerIP.trim()
+        ? `🖨️ *${notification.printerName}* (${notification.printerIP})`
+        : `🖨️ *${notification.printerName}*`;
+
+    const message =
+      `${header}\n` +
+      `📋 *${t('telegram_msg_event')}:* ${notification.event}\n` +
+      `💬 *${t('telegram_msg_message')}:* ${notification.message}\n` +
+      `⏰ *${t('telegram_msg_time')}:* ${new Date().toLocaleString()}`;
+
+    const url = `https://api.telegram.org/bot${telegramConfig.botToken}/sendMessage`;
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        chat_id: telegramConfig.chatId,
+        text: message,
+        parse_mode: 'Markdown',
+      }),
+    });
+
+    const data = await response.json();
+
+    if (data.ok) {
+      console.log('Telegram message sent successfully');
+      return true;
+    } else {
+      console.error('Telegram API error:', data);
+      addConsoleMessage(`❌ ${t('telegram_error')} ${data.description}`, 'error');
+      return false;
+    }
+  } catch (error) {
+    console.error('Failed to send Telegram message:', error);
+    addConsoleMessage(`❌ ${t('telegram_send_failed')}`, 'error');
+    return false;
+  }
+}
+
+function sendEventNotification(printer, event, message) {
+  if (!telegramConfig.enabled) return;
+
+  const notification = {
+    printerName: printer.name,
+    printerIP: printer.ip,
+    event: event,
+    message: message,
+  };
+
+  let shouldSend = false;
+
+  // Проверяем тип события по переведенным строкам
+  if (event === t('event_print_complete')) {
+    shouldSend = telegramConfig.notifications.printComplete;
+  } else if (event === t('event_print_start')) {
+    shouldSend = telegramConfig.notifications.printStart;
+  } else if (event === t('event_print_error')) {
+    shouldSend = telegramConfig.notifications.printError;
+  } else if (event === t('event_print_paused')) {
+    shouldSend = telegramConfig.notifications.printPaused;
+  } else if (event === t('event_printer_offline')) {
+    shouldSend = telegramConfig.notifications.printerOffline;
+  } else if (event === t('event_printer_online')) {
+    shouldSend = telegramConfig.notifications.printerOnline;
+  }
+
+  if (shouldSend) {
+    sendTelegramNotification(notification);
+  }
+}
+
+// Отправка уведомления о старте программы
+async function sendProgramStartNotification() {
+  if (!telegramConfig.enabled || !telegramConfig.notifications.programStart) {
+    return;
+  }
+
+  const appVersion = `v${await window.electronAPI.getAppVersion()}`;
+  const printersCount = printers.length;
+
+  const notification = {
+    printerName: '3D Printer Control Panel',
+    printerIP: '', // Пустой IP для системных уведомлений
+    event: t('startup_event'),
+    message: `${t('startup_version')}: ${appVersion}\n${t('startup_printers_count')}: ${printersCount}\n${t('startup_status')}`,
+  };
+
+  sendTelegramNotification(notification);
+}
+
+// ===== BAMBU LAB DATA TRANSMISSION =====
+
+async function sendPrinterDataToBambuInterface(printerId) {
+  const printer = printers.find((p) => p.id === printerId);
+  if (!printer || printer.type !== 'bambu') {
+    return;
+  }
+
+  // Подготавливаем базовые данные для интерфейса
+  const interfaceData = {
+    id: printer.id,
+    name: printer.name,
+    ip: printer.ip,
+    serialNumber: printer.serialNumber,
+    status: printer.status || 'offline',
+    connectionType: printer.connectionType || 'MQTT',
+    progress: 0,
+    fileName: t('no_file'),
+    stateText: t('offline'),
+    temps: {
+      nozzle: 0,
+      nozzle_target: 0,
+      bed: 0,
+      bed_target: 0,
+      chamber: null,
+    },
+  };
+
+  // Пытаемся получить свежие данные напрямую из main процесса (MQTT адаптера)
+  let adapterData = null;
+  if (
+    window.electronAPI &&
+    window.electronAPI.getBambuPrinterData &&
+    printer.status !== 'offline'
+  ) {
+    try {
+      adapterData = await window.electronAPI.getBambuPrinterData(printerId);
+    } catch (error) {
+      console.log('Could not get fresh data from adapter, using cached data');
+    }
+  }
+
+  // Используем данные из адаптера (приоритет) или кэшированные данные принтера
+  const dataSource = adapterData || printer.data;
+
+  console.log('Bambu interface data preparation:');
+  console.log('- Printer ID:', printerId);
+  console.log('- Adapter data:', adapterData);
+  console.log('- Printer cached data:', printer.data);
+  console.log('- Using data source:', dataSource === adapterData ? 'adapter' : 'cached');
+
+  if (adapterData) {
+    console.log('Using adapter data for interface');
+    // Используем данные напрямую из адаптера (свежие!)
+    interfaceData.status = adapterData.status || 'offline';
+    interfaceData.stateText = adapterData.stateText || t('web_ui_unknown');
+    interfaceData.progress = Math.round(adapterData.progress || 0);
+    interfaceData.fileName = adapterData.fileName || t('no_file');
+    interfaceData.connectionType = adapterData.connectionType || 'MQTT';
+
+    if (adapterData.temperatures) {
+      console.log('Adapter temperatures:', adapterData.temperatures);
+      interfaceData.temps = {
+        nozzle: Math.round(adapterData.temperatures.extruder || 0),
+        nozzle_target: Math.round(adapterData.temperatures.extruderTarget || 0),
+        bed: Math.round(adapterData.temperatures.bed || 0),
+        bed_target: Math.round(adapterData.temperatures.bedTarget || 0),
+        chamber:
+          adapterData.temperatures.chamber !== null &&
+          adapterData.temperatures.chamber !== undefined
+            ? Math.round(adapterData.temperatures.chamber)
+            : null,
+      };
+      console.log('Final interface temperatures:', interfaceData.temps);
+    } else {
+      console.log('No temperatures in adapter data');
+    }
+
+    // Camera information
+    interfaceData.hasCamera = adapterData.hasCamera || false;
+    interfaceData.cameraStreamUrl = adapterData.cameraStreamUrl || null;
+  } else if (printer.data) {
+    // Используем кэшированные данные принтера
+    const data = printer.data;
+
+    // Прогресс
+    if (data.print && data.print.progress !== undefined) {
+      interfaceData.progress = Math.round(data.print.progress);
+    }
+
+    // Имя файла
+    if (data.print && data.print.filename) {
+      interfaceData.fileName = data.print.filename;
+    } else if (data.print && data.print.subtask_name) {
+      interfaceData.fileName = data.print.subtask_name;
+    }
+
+    // Состояние
+    if (data.gcode_state) {
+      const stateMap = {
+        IDLE: t('ready'),
+        RUNNING: t('printing'),
+        PAUSE: t('paused'),
+        FINISH: t('complete'),
+        FAILED: t('error'),
+      };
+      interfaceData.stateText = stateMap[data.gcode_state] || data.gcode_state;
+    }
+
+    // Температуры
+    if (data.temps) {
+      console.log('Using cached temperatures:', data.temps);
+      interfaceData.temps = {
+        nozzle: Math.round(data.temps.nozzle || 0),
+        nozzle_target: Math.round(data.temps.nozzle_target || 0),
+        bed: Math.round(data.temps.bed || 0),
+        bed_target: Math.round(data.temps.bed_target || 0),
+        chamber:
+          data.temps.chamber !== null && data.temps.chamber !== undefined
+            ? Math.round(data.temps.chamber)
+            : null,
+      };
+      console.log('Final interface temperatures (cached):', interfaceData.temps);
+    } else {
+      console.log('No temperatures in cached data');
+    }
+  }
+
+  // Отправляем данные через IPC в окно вкладок
+  if (window.electronAPI && window.electronAPI.sendBambuData) {
+    console.log('Sending Bambu data to interface:', printerId, interfaceData);
+    window.electronAPI.sendBambuData(printerId, interfaceData);
+  }
+}
+
+// ===== TEMPERATURE SENSORS SELECTION =====
+
+let currentPrinterForTempSelection = null;
+
+function openTempSensorsEditor(printerId, event) {
+  if (event) event.stopPropagation();
+  const printer = printers.find((p) => p.id === printerId);
+  if (!printer) return;
+
+  // Убедимся что у принтера есть availableObjects
+  if (!printer.availableObjects) {
+    addConsoleMessage(`⚠️ ${printer.name} - ${t('sensors_discovering')}`, 'warning');
+    discoverPrinterObjects(printer).then(() => {
+      if (printer.availableObjects) {
+        showTempSensorsModal(printer, true);
+      } else {
+        addConsoleMessage(`❌ ${printer.name} - ${t('sensors_failed')}`, 'error');
+      }
+    });
+  } else {
+    showTempSensorsModal(printer, true);
+  }
+}
+
+function showTempSensorsModal(printer, isEdit = false) {
+  currentPrinterForTempSelection = printer;
+
+  const modal = document.getElementById('tempSensorsModal');
+  const content = document.getElementById('tempSensorsContent');
+
+  if (!modal || !content) return;
+
+  // Получаем все температурные сенсоры
+  const tempSensors = [];
+  if (printer.availableObjects) {
+    printer.availableObjects.forEach((obj) => {
+      if (
+        obj.startsWith('temperature_sensor ') ||
+        obj.startsWith('temperature_fan ') ||
+        obj.startsWith('heater_generic ')
+      ) {
+        tempSensors.push(obj);
+      }
+    });
+  }
+
+  if (tempSensors.length === 0) {
+    content.innerHTML =
+      '<p style="color: #888;">⚠️ No additional temperature sensors found on this printer.</p>';
+    return;
+  }
+
+  // Функция для автоматического определения названия и описания
+  function getSensorSuggestion(sensorKey) {
+    const name = sensorKey.toLowerCase();
+
+    if (name.includes('chamber') || name.includes('enclosure') || name.includes('case')) {
+      return { label: 'Chamber', hint: t('temp_sensors_chamber_hint'), shouldCheck: true };
+    }
+    if (name.includes('mcu') || name.includes('mainboard') || name.includes('board')) {
+      return { label: 'MCU', hint: t('temp_sensors_mcu_hint'), shouldCheck: false };
+    }
+    if (name.includes('raspberry') || name.includes('pi') || name.includes('host')) {
+      return { label: 'RPi', hint: t('temp_sensors_rpi_hint'), shouldCheck: false };
+    }
+    if (name.includes('ambient') || name.includes('room')) {
+      return { label: 'Room', hint: t('temp_sensors_room_hint'), shouldCheck: false };
+    }
+
+    // По умолчанию - берём короткое имя
+    const shortName = sensorKey
+      .replace('temperature_sensor ', '')
+      .replace('temperature_fan ', '')
+      .replace('heater_generic ', '');
+    return { label: shortName, hint: t('temp_sensors_generic_hint'), shouldCheck: false };
+  }
+
+  // Генерируем HTML для списка сенсоров
+  let html = `
+        <div style="background: #2a2a2a; padding: 15px; border-radius: 8px; margin-bottom: 15px; border: 2px solid #4CAF50;">
+            <div style="font-size: 14px; color: #4CAF50; margin-bottom: 5px;">💡 <strong>${t('temp_sensors_tip')}</strong></div>
+            <div style="font-size: 13px; color: #ccc; line-height: 1.5;">
+                ${t('temp_sensors_tip_text')}
+            </div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+    `;
+
+  tempSensors.forEach((sensor, index) => {
+    // Получаем текущие данные сенсора если они есть
+    const sensorData = printer.data[sensor];
+    const currentTemp = sensorData
+      ? (sensorData.temperature ?? sensorData.temp ?? sensorData.value ?? '—')
+      : '—';
+    const tempDisplay = currentTemp !== '—' ? `${Number(currentTemp).toFixed(1)}°C` : '—';
+
+    // Получаем умное предложение для этого сенсора
+    const suggestion = getSensorSuggestion(sensor);
+
+    // Красивое имя (убираем префикс)
+    const displayName = sensor
+      .replace('temperature_sensor ', '')
+      .replace('temperature_fan ', '')
+      .replace('heater_generic ', '');
+
+    // Проверяем, выбран ли этот сенсор уже (проверяем customTempSensors независимо от isEdit)
+    const existingSensor =
+      printer.customTempSensors && Array.isArray(printer.customTempSensors)
+        ? printer.customTempSensors.find((s) => s.key === sensor)
+        : null;
+
+    // Если уже выбран - используем существующие настройки, иначе - умное предложение
+    const isChecked = existingSensor
+      ? 'checked'
+      : isEdit
+        ? ''
+        : suggestion.shouldCheck
+          ? 'checked'
+          : '';
+    const labelValue = existingSensor ? existingSensor.label : suggestion.label;
+
+    html += `
+            <div style="border: 1px solid #444; padding: 12px; border-radius: 8px; background: #2a2a2a;">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <div style="flex: 1;">
+                        <label style="display: flex; align-items: center; cursor: pointer;">
+                            <input type="checkbox" 
+                                   id="tempSensor_${index}" 
+                                   value="${sensor}" 
+                                   ${isChecked}
+                                   style="margin-right: 10px; width: 18px; height: 18px; cursor: pointer;">
+                            <div>
+                                <div style="font-weight: bold; font-size: 14px;">${displayName}</div>
+                                <div style="font-size: 11px; color: #888; margin-top: 2px;">${suggestion.hint}</div>
+                            </div>
+                        </label>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 15px;">
+                        <div style="font-size: 20px; font-weight: bold; color: #4CAF50;">${tempDisplay}</div>
+                        <input type="text" 
+                               id="tempSensorLabel_${index}" 
+                               placeholder="${suggestion.label}" 
+                               value="${labelValue}"
+                               style="width: 150px; padding: 6px 10px; background: #1a1a1a; border: 1px solid #555; border-radius: 4px; color: #fff;">
+                    </div>
+                </div>
+            </div>
+        `;
+  });
+
+  html += '</div>';
+  content.innerHTML = html;
+
+  modal.style.display = 'block';
+
+  addConsoleMessage(
+    `🌡️ ${printer.name} - Found ${tempSensors.length} temperature sensor(s). Advanced settings opened.`,
+    'info',
+  );
+}
+
+function closeTempSensorsModal() {
+  const modal = document.getElementById('tempSensorsModal');
+  if (modal) modal.style.display = 'none';
+  currentPrinterForTempSelection = null;
+}
+
+function saveTempSensorsSelection() {
+  if (!currentPrinterForTempSelection) return;
+
+  const printer = currentPrinterForTempSelection;
+  const content = document.getElementById('tempSensorsContent');
+  if (!content) return;
+
+  // Собираем выбранные сенсоры
+  const selectedSensors = [];
+  const checkboxes = content.querySelectorAll('input[type="checkbox"]:checked');
+
+  checkboxes.forEach((checkbox, idx) => {
+    const sensorKey = checkbox.value;
+    const labelInput = document.getElementById(`tempSensorLabel_${checkbox.id.split('_')[1]}`);
+    const label = labelInput ? labelInput.value.trim() : '';
+
+    selectedSensors.push({
+      key: sensorKey,
+      label:
+        label ||
+        sensorKey
+          .replace('temperature_sensor ', '')
+          .replace('temperature_fan ', '')
+          .replace('heater_generic ', ''),
+    });
+  });
+
+  // Сохраняем выбор
+  printer.customTempSensors = selectedSensors;
+  savePrintersToStorage();
+
+  if (selectedSensors.length > 0) {
+    const labels = selectedSensors.map((s) => s.label).join(', ');
+    addConsoleMessage(`✅ ${printer.name} - ${t('sensors_custom')} ${labels}`, 'info');
+  } else {
+    // Очищаем customTempSensors чтобы использовалось автоопределение
+    printer.customTempSensors = undefined;
+    savePrintersToStorage();
+    addConsoleMessage(`✅ ${printer.name} - ${t('sensors_auto')}`, 'info');
+  }
+
+  closeTempSensorsModal();
+  updatePrinterDisplay(printer);
+  updatePrintersDisplay();
+}
+
+// ===== NETWORK SCANNER FUNCTIONS =====
+
+function startNetworkScan() {
+  const modal = document.getElementById('networkScanModal');
+  modal.style.display = 'block';
+
+  // Сбрасываем состояние
+  scanInProgress = false;
+  foundPrintersInScan = [];
+  selectedPrintersForBatch.clear(); // Очищаем выбор при открытии модального окна
+
+  // Показываем опции сканирования
+  document.getElementById('scanOptions').style.display = 'flex';
+  document.getElementById('scanProgress').style.display = 'none';
+  document.getElementById('scanResults').style.display = 'none';
+  document.getElementById('scanNoResults').style.display = 'none';
+
+  // Обновляем кнопки пакетного добавления
+  updateBatchAddButtons();
+
+  addConsoleMessage(t('scan_modal_opened'), 'info');
+}
+
+function closeNetworkScanModal() {
+  const modal = document.getElementById('networkScanModal');
+  modal.style.display = 'none';
+  scanInProgress = false;
+
+  // Очищаем состояние при закрытии модального окна
+  selectedPrintersForBatch.clear();
+  foundPrintersInScan = [];
+
+  // Обновляем кнопки пакетного добавления
+  updateBatchAddButtons();
+}
+
+/**
+ * Открыть модальное окно с предупреждением о Bambu Lab
+ */
+function openBambuWarningModal() {
+  const modal = document.getElementById('bambuWarningModal');
+  if (modal) {
+    modal.style.display = 'flex';
+
+    // Обновляем текст в соответствии с текущим языком
+    const title = document.getElementById('bambuWarningTitle');
+    const message = document.getElementById('bambuWarningMessage');
+    const step1 = document.getElementById('bambuWarningStep1');
+    const step2 = document.getElementById('bambuWarningStep2');
+    const step3 = document.getElementById('bambuWarningStep3');
+    const button = document.getElementById('bambuWarningButton');
+
+    if (title) title.textContent = t('bambu_warning_title');
+    if (message) message.textContent = t('bambu_warning_message');
+    if (step1) step1.innerHTML = t('bambu_warning_step1');
+    if (step2) step2.innerHTML = t('bambu_warning_step2');
+    if (step3) step3.innerHTML = t('bambu_warning_step3');
+    if (button) button.textContent = t('bambu_warning_button');
+
+    if (IS_DEV) {
+      console.log('[BambuWarning] Modal opened');
+    }
+  }
+}
+
+/**
+ * Закрыть модальное окно с предупреждением о Bambu Lab
+ */
+function closeBambuWarningModal() {
+  const modal = document.getElementById('bambuWarningModal');
+  if (modal) {
+    modal.style.display = 'none';
+    if (IS_DEV) {
+      console.log('[BambuWarning] Modal closed');
+    }
+  }
+}
+
+/**
+ * Показывает меню помощи с полезными ссылками
+ */
+function showPrinterManagementHelp() {
+  const helpHTML = getPrinterManagementHelpContent();
+
+  // Создаем простое модальное окно
+  const existingHelp = document.getElementById('printerManagementHelpModal');
+  if (existingHelp) {
+    existingHelp.remove();
+  }
+
+  const helpModal = document.createElement('div');
+  helpModal.id = 'printerManagementHelpModal';
+  helpModal.className = 'modal';
+  helpModal.style.display = 'block';
+  helpModal.innerHTML = `
+        <div class="modal-content" style="max-width: 600px;">
+            <div class="modal-header">
+                <h3>❓ ${t('help')}</h3>
+                <span class="close" onclick="closePrinterManagementHelp()">&times;</span>
+            </div>
+            <div class="modal-body">
+                ${helpHTML}
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closePrinterManagementHelp()">
+                    ${t('close')}
+                </button>
+            </div>
+        </div>
+    `;
+
+  document.body.appendChild(helpModal);
+}
+
+function closePrinterManagementHelp() {
+  const modal = document.getElementById('printerManagementHelpModal');
+  if (modal) {
+    modal.remove();
+  }
+}
+
+async function executeScan() {
+  if (scanInProgress) {
+    addConsoleMessage(t('scan_already_running'), 'warning');
+    return;
+  }
+
+  if (!window.electronAPI || !window.electronAPI.scanNetwork) {
+    addConsoleMessage(t('scan_not_available'), 'error');
+    return;
+  }
+
+  scanInProgress = true;
+  foundPrintersInScan = [];
+
+  // Скрываем опции, показываем прогресс
+  document.getElementById('scanOptions').style.display = 'none';
+  document.getElementById('scanProgress').style.display = 'block';
+  document.getElementById('scanResults').style.display = 'none';
+  document.getElementById('scanNoResults').style.display = 'none';
+
+  // Устанавливаем начальные значения
+  document.getElementById('scanProgressBar').style.width = '0%';
+  document.getElementById('scanProgressDetails').textContent = `${t('scan_checked')} 0 / 0`;
+
+  addConsoleMessage(`🔍 ${t('scan_started')}`, 'info');
+
+  // Подписываемся на события прогресса
+  if (window.electronAPI.onScanProgress) {
+    window.electronAPI.onScanProgress((ip, current, total) => {
+      // Обновляем прогресс
+      const percentage = total > 0 ? Math.round((current / total) * 100) : 0;
+      document.getElementById('scanProgressBar').style.width = `${percentage}%`;
+      document.getElementById('scanProgressDetails').textContent =
+        `${t('scan_checked')} ${current} / ${total}`;
+    });
+  }
+
+  try {
+    const result = await window.electronAPI.scanNetwork();
+
+    foundPrintersInScan = result;
+
+    // Скрываем прогресс
+    document.getElementById('scanProgress').style.display = 'none';
+
+    if (foundPrintersInScan.length > 0) {
+      // Показываем результаты
+      document.getElementById('scanResults').style.display = 'block';
+      document.getElementById('foundPrintersCount').textContent = foundPrintersInScan.length;
+      displayScanResults(foundPrintersInScan);
+
+      addConsoleMessage(
+        `✅ ${t('scan_complete')}: ${foundPrintersInScan.length} ${t('printers_found')}`,
+        'success',
+      );
+    } else {
+      // Показываем сообщение об отсутствии результатов
+      document.getElementById('scanNoResults').style.display = 'block';
+      addConsoleMessage(t('scan_no_results'), 'info');
+    }
+  } catch (error) {
+    console.error('Scan error:', error);
+    addConsoleMessage(`❌ ${t('scan_error')}: ${error.message}`, 'error');
+
+    // Показываем опции снова
+    document.getElementById('scanProgress').style.display = 'none';
+    document.getElementById('scanOptions').style.display = 'flex';
+  } finally {
+    scanInProgress = false;
+    // Отписываемся от событий прогресса
+    if (window.electronAPI.removeScanProgressListener) {
+      window.electronAPI.removeScanProgressListener();
+    }
+  }
+}
+
+function displayScanResults(scanResults) {
+  const resultsList = document.getElementById('scanResultsList');
+  resultsList.innerHTML = '';
+
+  // НЕ сбрасываем выбор принудительно - сохраняем выбор пользователя
+  // selectedPrintersForBatch.clear(); // УБРАНО: это сбрасывало выбор пользователя
+
+  scanResults.forEach((printer) => {
+    const item = document.createElement('div');
+    item.className = 'scan-result-item';
+
+    const typeLabel = printer.type === 'klipper' ? 'Klipper' : 'Bambu Lab';
+    const typeClass = printer.type === 'klipper' ? 'klipper' : 'bambu';
+
+    // Проверяем, не добавлен ли уже этот принтер (проверяем в глобальном массиве printers)
+    const alreadyAdded = printers.some((p) => p.ip === printer.ip);
+    const isExisting = alreadyAdded
+      ? ` <span style="color: #888;">(${t('already_added')})</span>`
+      : '';
+
+    let detailsHTML = `<span class="scan-result-type ${typeClass}">${typeLabel}</span> IP: ${printer.ip}`;
+
+    if (printer.type === 'klipper') {
+      detailsHTML += `, Port: ${printer.port || 7125}`;
+      if (printer.webPort) {
+        detailsHTML += `, Web: ${printer.webPort}`;
+      }
+      if (printer.authRequired) {
+        detailsHTML += ` <span style="color: #888;">(${t('login_password_required')})</span>`;
+      }
+    } else {
+      detailsHTML += ` <span style="color: #888;">(${t('requires_credentials')})</span>`;
+    }
+
+    // Checkbox для пакетного добавления
+    const checkboxHTML = alreadyAdded
+      ? `<input type="checkbox" class="scan-result-checkbox" disabled style="opacity: 0.3; cursor: not-allowed;">`
+      : `<input type="checkbox" class="scan-result-checkbox" data-ip="${printer.ip}" onchange="togglePrinterSelection(this, '${printer.ip}')">`;
+
+    const addButtonHTML = alreadyAdded
+      ? `<button class="btn btn-secondary btn-small" disabled style="opacity: 0.5; cursor: not-allowed;">
+                   ✓ ${t('already_added')}
+               </button>`
+      : `<button class="btn btn-primary btn-small" onclick="addPrinterFromScan(${JSON.stringify(printer).replace(/"/g, '&quot;')})">
+                   ➕ ${t('add')}
+               </button>`;
+
+    item.innerHTML = `
+            <div class="scan-result-checkbox-wrapper">
+                ${checkboxHTML}
+            </div>
+            <div class="scan-result-info">
+                <div class="scan-result-name">${printer.name}${isExisting}</div>
+                <div class="scan-result-details">${detailsHTML}</div>
+            </div>
+            <div class="scan-result-actions">
+                ${addButtonHTML}
+            </div>
+        `;
+
+    resultsList.appendChild(item);
+  });
+
+  // Обновляем состояние кнопок пакетного добавления
+  updateBatchAddButtons();
+}
+
+function addPrinterFromScan(printerData) {
+  // Открываем модальное окно добавления принтера (панель сканирования остается открытой)
+  openAddPrinterModal();
+
+  // Заполняем поля данными из сканирования
+  document.getElementById('printerType').value = printerData.type || 'klipper';
+  togglePrinterTypeFields('add');
+
+  document.getElementById('printerName').value = printerData.name || '';
+  document.getElementById('printerIP').value = printerData.ip || '';
+
+  if (printerData.type === 'klipper') {
+    if (printerData.webPort) {
+      document.getElementById('webInterfacePort').value = printerData.webPort;
+    }
+  }
+
+  addConsoleMessage(
+    `📝 ${t('printer_info_filled')}`,
+    'info',
+  );
+}
+
+// ===== BATCH ADD AND EXPORT/IMPORT FUNCTIONS =====
+
+/**
+ * Генерирует уникальное имя принтера с автонумерацией при дубликатах
+ */
+function generateUniquePrinterName(baseName) {
+  // Проверяем, есть ли принтер с таким именем
+  let uniqueName = baseName;
+  let counter = 1;
+
+  while (printers.some((p) => p.name === uniqueName)) {
+    uniqueName = `${baseName} (${counter})`;
+    counter++;
+  }
+
+  return uniqueName;
+}
+
+/**
+ * Toggle выбора принтера для пакетного добавления
+ */
+function togglePrinterSelection(checkbox, printerIP) {
+  if (checkbox.checked) {
+    selectedPrintersForBatch.add(printerIP);
+  } else {
+    selectedPrintersForBatch.delete(printerIP);
+  }
+  updateBatchAddButtons();
+}
+
+/**
+ * Выбрать все принтеры для пакетного добавления
+ */
+function selectAllPrinters() {
+  const checkboxes = document.querySelectorAll('.scan-result-checkbox:not(:disabled)');
+  checkboxes.forEach((checkbox) => {
+    checkbox.checked = true;
+    const printerIP = checkbox.dataset.ip;
+    selectedPrintersForBatch.add(printerIP);
+  });
+  updateBatchAddButtons();
+}
+
+/**
+ * Снять выбор со всех принтеров
+ */
+function deselectAllPrinters() {
+  const checkboxes = document.querySelectorAll('.scan-result-checkbox');
+  checkboxes.forEach((checkbox) => {
+    checkbox.checked = false;
+    const printerIP = checkbox.dataset.ip;
+    selectedPrintersForBatch.delete(printerIP);
+  });
+  updateBatchAddButtons();
+}
+
+/**
+ * Обновляет состояние кнопок пакетного добавления
+ */
+function updateBatchAddButtons() {
+  const batchAddBtn = document.getElementById('batchAddSelectedBtn');
+  const selectAllBtn = document.getElementById('selectAllPrintersBtn');
+  const deselectAllBtn = document.getElementById('deselectAllPrintersBtn');
+  const selectedCount = document.getElementById('selectedPrintersCount');
+
+  const count = selectedPrintersForBatch.size;
+
+  if (batchAddBtn) {
+    batchAddBtn.disabled = count === 0;
+    batchAddBtn.textContent = `➕ ${t('batch_add_selected')} (${count})`;
+  }
+
+  if (selectedCount) {
+    selectedCount.textContent = `${t('selected_count')}: ${count}`;
+    selectedCount.style.display = count > 0 ? 'inline' : 'none';
+  }
+}
+
+/**
+ * Пакетное добавление выбранных принтеров (оптимизированное)
+ */
+async function batchAddSelectedPrinters() {
+  if (selectedPrintersForBatch.size === 0) {
+    addConsoleMessage(t('no_printers_selected'), 'warning');
+    return;
+  }
+
+  const printersToAdd = foundPrintersInScan.filter((p) => selectedPrintersForBatch.has(p.ip));
+
+  if (printersToAdd.length === 0) {
+    addConsoleMessage(t('no_printers_selected'), 'warning');
+    return;
+  }
+
+  // Визуальная обратная связь на кнопке
+  const batchAddBtn = document.getElementById('batchAddSelectedBtn');
+  const originalBtnText = batchAddBtn ? batchAddBtn.innerHTML : '';
+  if (batchAddBtn) {
+    batchAddBtn.innerHTML = `⏳ ${t('adding_printers')}`;
+    batchAddBtn.disabled = true;
+  }
+
+  let addedCount = 0;
+  let hasBambuPrinters = false;
+
+  for (const printerData of printersToAdd) {
+    // Пропускаем уже добавленные принтеры
+    if (printers.some((p) => p.ip === printerData.ip)) {
+      continue;
+    }
+
+    // Генерируем уникальное имя
+    const uniqueName = generateUniquePrinterName(printerData.name);
+
+    const printer = {
+      id: generateId(),
+      name: uniqueName,
+      ip: printerData.ip,
+      type: printerData.type || 'klipper',
+      data: {}, // ⚡ КРИТИЧНО: инициализируем data пустым объектом
+      status: 'offline', // ⚡ КРИТИЧНО: инициализируем статус
+      addedAt: Date.now(), // Время добавления
+    };
+
+    // Klipper specific fields
+    if (printerData.type === 'klipper') {
+      printer.port = printerData.port || 7125;
+      printer.webPort = printerData.webPort || 80;
+    }
+
+    // Отслеживаем Bambu Lab принтеры для модального окна
+    if (printerData.type === 'bambu') {
+      hasBambuPrinters = true;
+    }
+
+    printers.push(printer);
+    addedCount++;
+
+    addConsoleMessage(`✅ ${t('printer_added')} ${printer.name}`, 'success');
+  }
+
+  if (addedCount > 0) {
+    try {
+      // Сохраняем принтеры
+      await savePrintersToStorage();
+      sortPrinters();
+
+      // ⚡ КРИТИЧНО: двойное обновление UI для гарантированного отображения
+      updatePrintersDisplay();
+
+      setTimeout(() => {
+        updatePrintersDisplay();
+      }, 100);
+
+      // Тестируем подключение АСИНХРОННО в фоне (не блокируем UI)
+      setTimeout(() => {
+        for (const printerData of printersToAdd) {
+          const printer = printers.find((p) => p.ip === printerData.ip);
+          if (printer) {
+            testPrinterConnection(printer, true);
+          }
+        }
+      }, 200);
+
+      addConsoleMessage(`🎉 ${t('batch_add_success')}: ${addedCount}`, 'success');
+
+      // Обновляем список результатов сканирования
+      displayScanResults(foundPrintersInScan);
+
+      // Очищаем выбор
+      selectedPrintersForBatch.clear();
+      updateBatchAddButtons();
+
+      // ⚡ ВАЖНО: Закрываем модальное окно сканера через короткую задержку
+      setTimeout(() => {
+        closeNetworkScanModal();
+        addConsoleMessage(t('scan_modal_closed'), 'info');
+
+        // Открываем Bambu Lab предупреждение если есть Bambu принтеры
+        if (hasBambuPrinters) {
+          setTimeout(() => {
+            openBambuWarningModal();
+          }, 300);
+        }
+      }, 500);
+    } catch (error) {
+      console.error('[BatchAdd] Error during save:', error);
+      addConsoleMessage(`❌ ${t('save_printers_error')} ${error.message}`, 'error');
+    } finally {
+      // Восстанавливаем кнопку
+      if (batchAddBtn) {
+        batchAddBtn.innerHTML = originalBtnText;
+        batchAddBtn.disabled = selectedPrintersForBatch.size === 0;
+      }
+    }
+  } else {
+    // Восстанавливаем кнопку если ничего не добавлено
+    if (batchAddBtn) {
+      batchAddBtn.innerHTML = originalBtnText;
+      batchAddBtn.disabled = selectedPrintersForBatch.size === 0;
+    }
+  }
+}
+
+/**
+ * Пакетное добавление всех найденных принтеров
+ */
+async function batchAddAllPrinters() {
+  if (foundPrintersInScan.length === 0) {
+    addConsoleMessage(t('no_printers_found'), 'warning');
+    return;
+  }
+
+  // Выбираем все принтеры, которые еще не добавлены
+  selectedPrintersForBatch.clear();
+  foundPrintersInScan.forEach((printer) => {
+    if (!printers.some((p) => p.ip === printer.ip)) {
+      selectedPrintersForBatch.add(printer.ip);
+    }
+  });
+
+  await batchAddSelectedPrinters();
+}
+
+/** Вопрос пользователю в отдельном окне. Возвращает true, если он согласился. */
+async function askUser(message, { detail = '', confirm }) {
+  const answer = await window.electronAPI.showMessage({
+    type: 'warning',
+    message,
+    detail,
+    buttons: [t('cancel'), confirm],
+  });
+  return answer === 1;
+}
+
+/** Сообщение в отдельном окне и в журнале (журнал по умолчанию скрыт). */
+function tellUser(message, { type = 'info', detail = '' } = {}) {
+  addConsoleMessage([message, detail].filter(Boolean).join('\n'), type);
+  return window.electronAPI.showMessage({ type, message, detail, buttons: ['OK'] });
+}
+
+// Что, кроме имени и адреса, попадает в файл экспорта
+const EXPORTED_SETTINGS = {
+  klipper: ['port', 'webPort', 'customTempSensors'],
+  bambu: ['preferredProtocol'],
+};
+const EXPORTED_PLUG_SETTINGS = [
+  'tuyaDeviceId',
+  'haEntityId',
+  'autoShutdownEnabled',
+  'autoShutdownDelay',
+  'autoShutdownError',
+  'autoShutdownOverheat',
+];
+// Шифруются ключом этого компьютера: прочитать их сможет только эта же установка программы
+const EXPORTED_SECRETS = {
+  klipper: ['authUsername', 'authPassword'],
+  bambu: ['accessCode', 'serialNumber'],
+};
+
+/** Экспорт списка принтеров в файл JSON. */
+async function exportPrinters() {
+  if (printers.length === 0) {
+    tellUser(t('no_printers'));
+    return;
+  }
+
+  try {
+    const exported = [...printers].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    const exportData = {
+      version: '1.0',
+      exportDate: new Date().toISOString(),
+      printers: await Promise.all(exported.map(describePrinterForExport)),
+    };
+
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `3d-printers-config-${new Date().toISOString().split('T')[0]}.json`;
+    a.click();
+    // Файл записывается после выбора папки, поэтому адрес освобождаем не сразу
+    setTimeout(() => URL.revokeObjectURL(a.href), 10 * 60 * 1000);
+  } catch (error) {
+    console.error('Export error:', error);
+    tellUser(t('export_error'), { type: 'error', detail: error.message });
+  }
+}
+
+async function describePrinterForExport(printer) {
+  const type = printer.type || 'klipper';
+  const data = { name: printer.name, ip: printer.ip, type };
+
+  for (const key of [...EXPORTED_SETTINGS[type], ...EXPORTED_PLUG_SETTINGS]) {
+    if (printer[key] !== undefined) data[key] = printer[key];
+  }
+
+  // Пароль, который просили не сохранять, не сохраняем и в файл
+  if (type === 'klipper') data.authSave = printer.authSave !== false;
+  if (data.authSave !== false) {
+    for (const key of EXPORTED_SECRETS[type]) {
+      if (printer[key]) data[key] = await window.electronAPI.encrypt(printer[key]);
+    }
+  }
+  return data;
+}
+
+/** Импорт принтеров из файла JSON, созданного экспортом. */
+function importPrinters() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json';
+  input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    try {
+      await importPrintersFromText(await file.text());
+    } catch (error) {
+      console.error('Import error:', error);
+      tellUser(t('import_error'), { type: 'error', detail: error.message });
+    }
+  };
+  input.click();
+}
+
+function parsePrintersFile(text) {
+  let data;
+  try {
+    // Угловые скобки убираем: имена из файла попадают в разметку страницы
+    data = JSON.parse(text, (key, value) =>
+      typeof value === 'string' ? value.replace(/[<>]/g, '') : value,
+    );
+  } catch {
+    data = null;
+  }
+  if (!data?.version || !Array.isArray(data.printers)) throw new Error(t('import_file_invalid'));
+  return data.printers;
+}
+
+function isValidImportedPrinter(data) {
+  return (
+    typeof data?.ip === 'string' &&
+    /^[\w.:-]+$/.test(data.ip) &&
+    Object.hasOwn(EXPORTED_SETTINGS, data.type || 'klipper')
+  );
+}
+
+/** Расшифрованное значение или null, если файл создан на другом компьютере. */
+async function decryptImported(value) {
+  const text = await window.electronAPI.decrypt(value);
+  const stillEncrypted = /^[0-9a-f]{32}:[0-9a-f]{32}:[0-9a-f]+$/.test(text);
+  return stillEncrypted ? null : text;
+}
+
+async function importPrintersFromText(text) {
+  const imported = [];
+  const withoutPassword = [];
+  let duplicates = 0;
+  let invalid = 0;
+
+  for (const data of parsePrintersFile(text)) {
+    if (!isValidImportedPrinter(data)) {
+      invalid++;
+      continue;
+    }
+    if (printers.some((p) => p.ip === data.ip)) {
+      duplicates++;
+      continue;
+    }
+
+    const type = data.type || 'klipper';
+    const printer = {
+      id: generateId(),
+      name: generateUniquePrinterName(String(data.name || data.ip)),
+      ip: data.ip,
+      type,
+      status: 'offline',
+      data: {},
+      lastUpdate: null,
+      connectionType: null,
+      order: printers.length,
+      addedAt: Date.now() + imported.length,
+    };
+    for (const key of [...EXPORTED_SETTINGS[type], ...EXPORTED_PLUG_SETTINGS]) {
+      if (data[key] !== undefined) printer[key] = data[key];
+    }
+    if (type === 'klipper') {
+      printer.port = data.port || 7125;
+      if (data.authSave !== undefined) printer.authSave = data.authSave;
+    }
+
+    for (const key of EXPORTED_SECRETS[type]) {
+      if (!data[key]) continue;
+      const value = await decryptImported(data[key]);
+      if (value !== null) printer[key] = value;
+      else if (!withoutPassword.includes(printer.name)) withoutPassword.push(printer.name);
+    }
+
+    printers.push(printer);
+    imported.push(printer);
+  }
+
+  if (imported.length > 0) {
+    await savePrintersToStorage();
+    sortPrinters();
+    updatePrintersDisplay();
+    for (const printer of imported) testPrinterConnection(printer, true);
+  }
+
+  const details = [];
+  if (duplicates) details.push(t('import_duplicates', { count: duplicates }));
+  if (invalid) details.push(t('import_invalid', { count: invalid }));
+  if (withoutPassword.length) {
+    details.push(t('import_without_password', { names: withoutPassword.join(', ') }));
+  }
+  tellUser(t('import_result', { count: imported.length }), {
+    type: withoutPassword.length || invalid ? 'warning' : 'info',
+    detail: details.join('\n\n'),
+  });
+}
+
+// ===== ОБРАБОТЧИКИ СОБЫТИЙ =====
+
+window.onclick = function (event) {
+  const addModal = document.getElementById('addPrinterModal');
+  const editModal = document.getElementById('editPrinterModal');
+  const telegramModal = document.getElementById('telegramSettingsModal');
+  const bambuInfoModal = document.getElementById('bambuInfoModal');
+  const clearAnalyticsModal = document.getElementById('clearAnalyticsModal');
+  const ineffCommentModal = document.getElementById('inefficiencyCommentModal');
+  const tempSensorsModal = document.getElementById('tempSensorsModal');
+  const networkScanModal = document.getElementById('networkScanModal');
+  const helpModal = document.getElementById('printerManagementHelpModal');
+  const klipperAuthModal = document.getElementById('klipperAuthModal');
+
+  if (event.target === addModal) closeAddPrinterModal();
+  if (event.target === editModal) closeEditPrinterModal();
+  if (event.target === telegramModal) closeTelegramSettingsModal();
+  if (event.target === bambuInfoModal) closeBambuInfoModal();
+  if (event.target === clearAnalyticsModal) closeClearAnalyticsModal();
+  if (event.target === helpModal) closePrinterManagementHelp();
+  if (event.target === ineffCommentModal) closeInefficiencyCommentModal();
+  if (event.target === tempSensorsModal) closeTempSensorsModal();
+  if (event.target === networkScanModal) closeNetworkScanModal();
+  if (event.target === klipperAuthModal) {
+    // Дополнительная защита от утечек памяти
+    if (currentAuthPrinter) {
+      currentAuthPrinter = null;
+    }
+    closeKlipperAuthModal();
+  }
+};
+
+document.addEventListener('keypress', function (event) {
+  if (event.key === 'Enter') {
+    if (document.getElementById('addPrinterModal')?.style.display === 'block') {
+      addPrinter();
+    }
+    if (document.getElementById('editPrinterModal')?.style.display === 'block') {
+      savePrinterChanges();
+    }
+  }
+});
+
+// ===== KLIPPER AUTHORIZATION MODAL =====
+
+let currentAuthPrinter = null;
+
+/**
+ * Открывает модальное окно авторизации для Klipper принтера
+ * @param {Object} printer - Объект принтера
+ */
+function openKlipperAuthModal(printer) {
+  // Очищаем предыдущее состояние перед открытием нового
+  if (currentAuthPrinter && currentAuthPrinter.id !== printer.id) {
+    currentAuthPrinter = null;
+  }
+
+  currentAuthPrinter = printer;
+  const modal = document.getElementById('klipperAuthModal');
+  if (!modal) return;
+
+  // Заполняем поля сохраненными данными (если есть)
+  const usernameField = document.getElementById('klipperAuthUsername');
+  const passwordField = document.getElementById('klipperAuthPassword');
+  const saveCredsField = document.getElementById('klipperAuthSaveCreds');
+
+  if (usernameField) {
+    usernameField.value = printer.authUsername || '';
+  }
+  if (passwordField) {
+    passwordField.value = printer.authPassword || '';
+  }
+  if (saveCredsField) {
+    saveCredsField.checked = printer.authSave !== false;
+  }
+
+  modal.style.display = 'block';
+
+  // Убеждаемся, что все поля разблокированы при открытии модального окна
+  unlockKlipperAuthFields();
+
+  // Фокус на поле username
+  setTimeout(() => {
+    if (usernameField) usernameField.focus();
+  }, 100);
+}
+
+/**
+ * Закрывает модальное окно авторизации
+ */
+function closeKlipperAuthModal() {
+  const modal = document.getElementById('klipperAuthModal');
+  if (modal) modal.style.display = 'none';
+  // Логин и пароль сохраняет testKlipperAuth() после успешной проверки
+  currentAuthPrinter = null;
+}
+
+/**
+ * Тестирует подключение с учетными данными
+ */
+async function testKlipperAuth() {
+  if (!currentAuthPrinter) return;
+
+  const printer = currentAuthPrinter;
+  const username = document.getElementById('klipperAuthUsername').value.trim();
+  const password = document.getElementById('klipperAuthPassword').value;
+  const saveCreds = document.getElementById('klipperAuthSaveCreds').checked;
+
+  if (!username || !password) {
+    addConsoleMessage(t('fill_all_fields'), 'error');
+    unlockKlipperAuthFields();
+    document.getElementById('klipperAuthUsername')?.focus();
+    return;
+  }
+
+  const testBtn = document.querySelector('#klipperAuthModal [onclick="testKlipperAuth()"]');
+  testBtn.textContent = `⏳ ${t('klipper_auth_testing')}`;
+  testBtn.disabled = true;
+
+  // Проверяем на копии: неверные данные не должны заменить сохранённые
+  const candidate = {
+    ip: printer.ip,
+    port: printer.port,
+    authUsername: username,
+    authPassword: password,
+  };
+  let resultKey;
+  try {
+    const response = await klipperFetch(candidate, '/printer/info', {
+      timeout: CONFIG.CONNECTION_TIMEOUT,
+    });
+    if (response.ok) resultKey = 'klipper_auth_success';
+    else if (candidate.authRejected) resultKey = 'klipper_auth_failed';
+    else resultKey = 'klipper_connection_error';
+  } catch (error) {
+    console.error('Klipper auth test error:', error);
+    resultKey = 'klipper_connection_network_error';
+  }
+
+  const success = resultKey === 'klipper_auth_success';
+  testBtn.textContent = `${success ? '✅' : '❌'} ${t(resultKey)}`;
+  testBtn.className = `btn ${success ? 'btn-success' : 'btn-danger'}`;
+  setTimeout(() => {
+    testBtn.textContent = t('klipper_auth_test_connection');
+    testBtn.className = 'btn btn-primary';
+    testBtn.disabled = false;
+  }, 3000);
+
+  if (!success) return;
+
+  resetKlipperAuth(printer);
+  printer.authUsername = username;
+  printer.authPassword = password;
+  printer.authSave = saveCreds;
+  if (candidate.authToken) printer.authToken = candidate.authToken;
+  await savePrintersToStorage();
+
+  setTimeout(() => {
+    if (currentAuthPrinter === printer) closeKlipperAuthModal();
+  }, 2000);
+  await testPrinterConnection(printer, true);
+}
+
+// Функция для тестирования подключения без авторизации
+async function testKlipperConnectionOnly() {
+  if (!currentAuthPrinter) return;
+
+  // Показываем индикатор загрузки
+  const testBtn = document.querySelector('#klipperAuthModal .btn-secondary');
+  const originalText = testBtn.textContent;
+  testBtn.textContent = t('testing_short');
+  testBtn.disabled = true;
+
+  try {
+    console.log(`[AUTH] Testing connection without auth for ${currentAuthPrinter.name}`);
+    console.log(
+      `[AUTH] Target URL: http://${currentAuthPrinter.ip}:${currentAuthPrinter.port}/printer/info`,
+    );
+
+    // ПРАВИЛЬНО: используем port (7125) для Moonraker API!
+    console.log(`[AUTH] Testing direct connection to /printer/info...`);
+    const response = await fetch(
+      `http://${currentAuthPrinter.ip}:${currentAuthPrinter.port}/printer/info`,
+      {
+        signal: AbortSignal.timeout(CONFIG.CONNECTION_TIMEOUT),
+      },
+    );
+
+    console.log(`[AUTH] Response status: ${response.status} ${response.statusText}`);
+
+    if (response.ok) {
+      const data = await response.json();
+      console.log(`[AUTH] Response data:`, data);
+      console.log(`[AUTH] Connection successful without auth for ${currentAuthPrinter.name}`);
+      addConsoleMessage(t('klipper_test_ok'), 'success');
+
+      // Отмечаем, что принтер подключается без авторизации
+      currentAuthPrinter.hasConnectedWithoutAuth = true;
+      currentAuthPrinter.requiresAuth = false;
+      currentAuthPrinter.status = 'ready';
+      currentAuthPrinter.connectionType = 'HTTP';
+      currentAuthPrinter.lastUpdate = new Date();
+
+      // Обновляем в массиве printers
+      const printerIndex = printers.findIndex((p) => p.id === currentAuthPrinter.id);
+      if (printerIndex !== -1) {
+        printers[printerIndex] = { ...currentAuthPrinter };
+      }
+
+      updatePrinterDisplay(currentAuthPrinter);
+      updatePrintersDisplay();
+    } else {
+      console.log(
+        `[AUTH] Connection failed without auth: ${response.status} ${response.statusText}`,
+      );
+      if (response.status === 401 || response.status === 403) {
+        addConsoleMessage(
+          t('klipper_test_auth', { status: response.status }),
+          'warning',
+        );
+      } else {
+        addConsoleMessage(
+          `${t('klipper_test_failed')} ${response.status} ${response.statusText}`,
+          'error',
+        );
+      }
+    }
+  } catch (error) {
+    console.error('[AUTH] Connection test error:', error);
+    console.log(`[AUTH] Error details:`, {
+      name: error.name,
+      message: error.message,
+      stack: error.stack,
+    });
+
+    if (error.name === 'TypeError' && error.message === 'Failed to fetch') {
+      addConsoleMessage(
+        `${t('klipper_test_network')}\n\nhttp://${currentAuthPrinter.ip}:${currentAuthPrinter.port}`,
+        'error',
+      );
+    } else {
+      addConsoleMessage(`${t('klipper_test_error')} ${error.message}`, 'error');
+    }
+  } finally {
+    // Восстанавливаем кнопку
+    testBtn.textContent = originalText;
+    testBtn.disabled = false;
+  }
+}
+
+// Функции для работы с авторизацией из модального окна редактирования
+async function testKlipperConnectionFromEdit() {
+  const printerId = document.getElementById('editPrinterId').value;
+  const printer = printers.find((p) => p.id === printerId);
+
+  if (!printer) {
+    addConsoleMessage(t('printer_not_found'), 'error');
+    return;
+  }
+
+  // Проверяем, не запущен ли уже тест подключения
+  if (isConnectionTesting) {
+    console.log('[CONNECTION] Connection test already in progress, skipping...');
+    return;
+  }
+
+  isConnectionTesting = true;
+
+  // Получаем данные из формы
+  const ip = document.getElementById('editPrinterIP').value;
+  const port = document.getElementById('editPrinterPort').value;
+
+  if (!ip || !port) {
+    addConsoleMessage(t('fill_ip_port'), 'error');
+
+    // Разблокируем все поля после ошибки валидации
+    unlockEditPrinterFields();
+
+    // Фокусируемся на поле IP
+    const ipField = document.getElementById('editPrinterIP');
+    if (ipField) {
+      ipField.focus();
+    }
+
+    isConnectionTesting = false;
+    return;
+  }
+
+  // Обновляем данные принтера
+  printer.ip = ip;
+  printer.port = parseInt(port);
+
+  try {
+    // Пробуем подключиться без авторизации
+    const response = await fetch(`http://${ip}:${port}/printer/info`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (response.ok) {
+      // Принтер работает без авторизации
+      console.log(`[CONNECTION] Success: ${ip}:${port} - no auth required`);
+
+      // Очищаем поля авторизации
+      document.getElementById('editKlipperUsername').value = '';
+      document.getElementById('editKlipperPassword').value = '';
+      document.getElementById('editKlipperSaveCreds').checked = false;
+
+      // Обновляем кнопку
+      const testBtn = document.querySelector('#editPrinterModal .btn-primary');
+      if (testBtn) {
+        testBtn.textContent = `✅ ${t('klipper_connection_success')}`;
+        testBtn.className = 'btn btn-success';
+      }
+    } else if (response.status === 401 || response.status === 403) {
+      // Принтер требует авторизацию
+      console.log(`[CONNECTION] Auth required: ${ip}:${port} (${response.status})`);
+
+      // Обновляем кнопку
+      const testBtn = document.querySelector('#editPrinterModal .btn-primary');
+      if (testBtn) {
+        testBtn.textContent = `🔐 ${t('klipper_connection_auth_required')}`;
+        testBtn.className = 'btn btn-warning';
+      }
+    } else {
+      // Другая ошибка
+      console.log(`[CONNECTION] Error: ${ip}:${port} - ${response.status} ${response.statusText}`);
+
+      // Обновляем кнопку
+      const testBtn = document.querySelector('#editPrinterModal .btn-primary');
+      if (testBtn) {
+        testBtn.textContent = `❌ ${t('klipper_connection_error')}`;
+        testBtn.className = 'btn btn-danger';
+      }
+    }
+  } catch (error) {
+    console.log(`[CONNECTION] Network error: ${error.message}`);
+
+    // Обновляем кнопку
+    const testBtn = document.querySelector('#editPrinterModal .btn-primary');
+    if (testBtn) {
+      testBtn.textContent = `❌ ${t('klipper_connection_network_error')}`;
+      testBtn.className = 'btn btn-danger';
+    }
+
+    if (error.name === 'TypeError' && error.message === 'Failed to fetch') {
+      // Не запускаем диагностику автоматически - пользователь может запустить вручную
+      console.log(
+        `[CONNECTION] Network error detected for ${printer.name} - use manual diagnosis if needed`,
+      );
+    }
+  } finally {
+    // Сбрасываем флаг тестирования подключения
+    isConnectionTesting = false;
+  }
+}
+
+// Прямая функция тестирования авторизации без проверки полей формы
+async function testKlipperAuthDirect(username, password, saveCreds) {
+  if (!currentAuthPrinter) return;
+
+  // Проверяем, не запущен ли уже тест авторизации
+  if (isAuthTesting) {
+    console.log('[AUTH] Auth test already in progress, skipping...');
+    return;
+  }
+
+  // Устанавливаем флаг и сбрасываем диагностику
+  isAuthTesting = true;
+  isDiagnosing = false;
+
+  try {
+    // Показываем индикатор загрузки
+    console.log(`[AUTH] Testing direct auth for ${currentAuthPrinter.name}...`);
+
+    // Шаг 1: Пробуем подключиться без авторизации
+    const directResponse = await fetch(
+      `http://${currentAuthPrinter.ip}:${currentAuthPrinter.port}/printer/info`,
+      {
+        signal: AbortSignal.timeout(10000),
+      },
+    );
+
+    if (directResponse.ok) {
+      // Принтер работает без авторизации
+      console.log(`[AUTH] Direct connection successful for ${currentAuthPrinter.name}`);
+      // Устанавливаем флаг успешного подключения
+      currentAuthPrinter.hasConnectedWithoutAuth = true;
+      currentAuthPrinter.requiresAuth = false;
+      return;
+    } else if (directResponse.status === 401 || directResponse.status === 403) {
+      // Принтер требует авторизацию - пробуем с данными
+
+      // Шаг 2: Проверяем, нужна ли авторизация через /access/info
+      try {
+        const infoResponse = await fetch(
+          `http://${currentAuthPrinter.ip}:${currentAuthPrinter.port}/access/info`,
+          {
+            signal: AbortSignal.timeout(10000),
+          },
+        );
+
+        if (infoResponse.ok) {
+          const infoData = await infoResponse.json();
+
+          if (infoData.result && infoData.result.login_required) {
+            // Шаг 3: Получаем JWT токен через /access/login
+            const loginResponse = await fetch(
+              `http://${currentAuthPrinter.ip}:${currentAuthPrinter.port}/access/login`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  username,
+                  password,
+                  source: 'moonraker',
+                }),
+                signal: AbortSignal.timeout(10000),
+              },
+            );
+
+            if (loginResponse.ok) {
+              const loginData = await loginResponse.json();
+
+              if (loginData.result && loginData.result.token) {
+                // Тестируем JWT токен на /printer/info
+                const testResponse = await fetch(
+                  `http://${currentAuthPrinter.ip}:${currentAuthPrinter.port}/printer/info`,
+                  {
+                    headers: { Authorization: `Bearer ${loginData.result.token}` },
+                    signal: AbortSignal.timeout(10000),
+                  },
+                );
+
+                if (testResponse.ok) {
+                  // Успешная авторизация
+                  currentAuthPrinter.authToken = loginData.result.token;
+                  currentAuthPrinter.refreshToken = loginData.result.refresh_token;
+                  currentAuthPrinter.hasConnectedWithoutAuth = false;
+
+                  console.log(`[AUTH] Authorization successful for ${currentAuthPrinter.name}`);
+                  return;
+                }
+              }
+            }
+          }
+        }
+      } catch (infoError) {
+        // Если не можем проверить /access/info, пробуем напрямую /access/login
+        const loginResponse = await fetch(
+          `http://${currentAuthPrinter.ip}:${currentAuthPrinter.port}/access/login`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              username,
+              password,
+              source: 'moonraker',
+            }),
+            signal: AbortSignal.timeout(10000),
+          },
+        );
+
+        if (loginResponse.ok) {
+          const loginData = await loginResponse.json();
+
+          if (loginData.result && loginData.result.token) {
+            // Тестируем JWT токен на /printer/info
+            const testResponse = await fetch(
+              `http://${currentAuthPrinter.ip}:${currentAuthPrinter.port}/printer/info`,
+              {
+                headers: { Authorization: `Bearer ${loginData.result.token}` },
+                signal: AbortSignal.timeout(10000),
+              },
+            );
+
+            if (testResponse.ok) {
+              // Успешная авторизация
+              currentAuthPrinter.authToken = loginData.result.token;
+              currentAuthPrinter.refreshToken = loginData.result.refresh_token;
+              currentAuthPrinter.hasConnectedWithoutAuth = false;
+
+              console.log(`[AUTH] Authorization successful for ${currentAuthPrinter.name}`);
+              return;
+            }
+          }
+        }
+      }
+    }
+
+    // Если дошли сюда - авторизация не удалась
+    console.log(`[AUTH] Authorization failed for ${currentAuthPrinter.name}`);
+    // Не показываем alert - пользователь увидит результат на кнопке
+  } catch (error) {
+    console.error('[AUTH] Direct auth test error:', error);
+
+    if (error.name === 'TypeError' && error.message === 'Failed to fetch') {
+      // Порт закрыт или принтер недоступен - выбрасываем ошибку
+      console.log(
+        `[AUTH] Network error detected for ${currentAuthPrinter.name} - port may be closed`,
+      );
+      throw new Error(
+        `Network error: Cannot connect to ${currentAuthPrinter.ip}:${currentAuthPrinter.port}. Port may be closed or printer offline.`,
+      );
+    } else {
+      console.log(`[AUTH] Authorization error: ${error.message}`);
+      throw error;
+    }
+  } finally {
+    // Сбрасываем флаг авторизации
+    isAuthTesting = false;
+  }
+}
+
+async function testKlipperAuthFromEdit() {
+  const printerId = document.getElementById('editPrinterId').value;
+  const printer = printers.find((p) => p.id === printerId);
+
+  if (!printer) {
+    addConsoleMessage(t('printer_not_found'), 'error');
+    return;
+  }
+
+  // Проверяем, не запущен ли уже тест авторизации
+  if (isAuthTesting) {
+    console.log('[AUTH] Auth test already in progress, skipping...');
+    return;
+  }
+
+  // Устанавливаем текущий принтер для авторизации
+  currentAuthPrinter = printer;
+
+  // Получаем данные из формы
+  const username = document.getElementById('editKlipperUsername').value;
+  const password = document.getElementById('editKlipperPassword').value;
+  const saveCreds = document.getElementById('editKlipperSaveCreds').checked;
+
+  // Используем данные из формы, если заполнены, иначе используем сохраненные данные принтера
+  const finalUsername = username || printer.authUsername;
+  const finalPassword = password || printer.authPassword;
+
+  if (!finalUsername || !finalPassword) {
+    addConsoleMessage(
+      t('klipper_need_credentials'),
+      'warning',
+    );
+    return;
+  }
+
+  // Устанавливаем данные авторизации
+  currentAuthPrinter.authUsername = finalUsername;
+  currentAuthPrinter.authPassword = finalPassword;
+
+  console.log(
+    `[AUTH] Testing with credentials: username=${finalUsername}, password=${finalPassword ? '***' : 'empty'}`,
+  );
+
+  // Обновляем кнопку "Test with auth" на индикатор загрузки
+  const authBtn = document.querySelector('#editPrinterModal .btn-info');
+  if (authBtn) {
+    const originalText = authBtn.textContent;
+    authBtn.textContent = `⏳ ${t('klipper_auth_testing')}`;
+    authBtn.disabled = true;
+
+    try {
+      // Вызываем функцию тестирования авторизации напрямую
+      await testKlipperAuthDirect(finalUsername, finalPassword, saveCreds);
+
+      // Обновляем кнопку с результатом
+      authBtn.textContent = `✅ ${t('klipper_auth_success')}`;
+      authBtn.className = 'btn btn-success';
+    } catch (error) {
+      // Обновляем кнопку с ошибкой
+      authBtn.textContent = `❌ ${t('klipper_auth_failed')}`;
+      authBtn.className = 'btn btn-danger';
+    } finally {
+      authBtn.disabled = false;
+    }
+  } else {
+    // Вызываем функцию тестирования авторизации напрямую
+    await testKlipperAuthDirect(finalUsername, finalPassword, saveCreds);
+  }
+
+  // Если авторизация успешна и нужно сохранить, обновляем принтер
+  if (saveCreds) {
+    const printerIndex = printers.findIndex((p) => p.id === printerId);
+    if (printerIndex !== -1) {
+      printers[printerIndex] = { ...currentAuthPrinter };
+      await savePrintersToStorage();
+    }
+  }
+}
+
+// Простая функция тестирования подключения с авторизацией
+async function testKlipperConnectionSimple() {
+  const printerId = document.getElementById('editPrinterId').value;
+  const printer = printers.find((p) => p.id === printerId);
+
+  if (!printer) {
+    addConsoleMessage(t('printer_not_found'), 'error');
+    return;
+  }
+
+  // Получаем кнопку
+  const testBtn = document.querySelector('#editPrinterModal .btn-primary');
+  if (!testBtn) return;
+
+  // Проверяем, не запущен ли уже тест
+  if (testBtn.disabled) {
+    console.log('[TEST] Test already in progress, skipping...');
+    return;
+  }
+
+  // Получаем данные из формы
+  const ip = document.getElementById('editPrinterIP').value;
+  const port = document.getElementById('editPrinterPort').value;
+  const username = document.getElementById('editKlipperUsername').value;
+  const password = document.getElementById('editKlipperPassword').value;
+
+  if (!ip || !port) {
+    addConsoleMessage(t('fill_ip_port'), 'error');
+
+    // Разблокируем все поля после ошибки валидации
+    unlockEditPrinterFields();
+
+    // Фокусируемся на поле IP
+    const ipField = document.getElementById('editPrinterIP');
+    if (ipField) {
+      ipField.focus();
+    }
+
+    return;
+  }
+
+  // Сохраняем оригинальный текст
+  const originalText = testBtn.textContent;
+  const originalClass = testBtn.className;
+
+  // Показываем тестирование
+  testBtn.textContent = `⏳ ${t('klipper_auth_testing')}`;
+  testBtn.className = 'btn btn-warning';
+  testBtn.disabled = true;
+
+  try {
+    // Тестируем подключение
+    console.log(`[TEST] Testing connection to ${ip}:${port}`);
+
+    // Пробуем подключиться без авторизации
+    const response = await fetch(`http://${ip}:${port}/printer/info`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (response.ok) {
+      // Принтер работает без авторизации
+      testBtn.textContent = `✅ ${t('klipper_connection_success')}`;
+      testBtn.className = 'btn btn-success';
+      console.log(`[TEST] Success: ${ip}:${port} - no auth required`);
+    } else if (response.status === 401 || response.status === 403) {
+      // Принтер требует авторизацию
+      if (username && password) {
+        // Пробуем с авторизацией
+        console.log(`[TEST] Trying with auth: ${username}`);
+
+        // Получаем токен авторизации
+        const loginResponse = await fetch(`http://${ip}:${port}/access/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password }),
+          signal: AbortSignal.timeout(10000),
+        });
+
+        if (loginResponse.ok) {
+          const loginData = await loginResponse.json();
+          if (loginData.result && loginData.result.token) {
+            // Тестируем с токеном
+            const authResponse = await fetch(`http://${ip}:${port}/printer/info`, {
+              headers: { Authorization: `Bearer ${loginData.result.token}` },
+              signal: AbortSignal.timeout(10000),
+            });
+
+            if (authResponse.ok) {
+              testBtn.textContent = `✅ ${t('klipper_auth_success')}`;
+              testBtn.className = 'btn btn-success';
+              console.log(`[TEST] Success: ${ip}:${port} - auth required and working`);
+            } else {
+              testBtn.textContent = `❌ ${t('klipper_auth_failed')}`;
+              testBtn.className = 'btn btn-danger';
+              console.log(`[TEST] Auth failed: ${ip}:${port} - token not working`);
+
+              // Показываем советы при неуспешной авторизации
+              addConsoleMessage(
+                `❌ ${t('klipper_alert_auth_failed')}\n\n🔧 ${t('klipper_alert_troubleshooting_tips')}:\n\n${t('klipper_alert_check_username')}: ${username}\n${t('klipper_alert_check_password')}\n${t('klipper_alert_verify_login_enabled')}\n${t('klipper_alert_try_browser')}: http://${ip}:${port}\n${t('klipper_alert_check_moonraker_config')}\n${t('klipper_alert_verify_credentials')}`,
+                'error',
+              );
+            }
+          } else {
+            testBtn.textContent = `❌ ${t('klipper_auth_failed')}`;
+            testBtn.className = 'btn btn-danger';
+            console.log(`[TEST] Auth failed: ${ip}:${port} - no token received`);
+
+            // Показываем советы при отсутствии токена
+            addConsoleMessage(
+              `❌ ${t('klipper_alert_no_token')}\n\n🔧 ${t('klipper_alert_troubleshooting_tips')}:\n\n${t('klipper_alert_check_username')}: ${username}\n${t('klipper_alert_check_password')}\n${t('klipper_alert_verify_login_enabled')}\n${t('klipper_alert_try_browser')}: http://${ip}:${port}\n${t('klipper_alert_check_moonraker_config')}\n${t('klipper_alert_verify_credentials')}`,
+              'error',
+            );
+          }
+        } else {
+          testBtn.textContent = `❌ ${t('klipper_auth_failed')}`;
+          testBtn.className = 'btn btn-danger';
+          console.log(`[TEST] Auth failed: ${ip}:${port} - login failed`);
+
+          // Показываем советы при неуспешном логине
+          addConsoleMessage(
+            `❌ ${t('klipper_alert_login_failed')}\n\n🔧 ${t('klipper_alert_troubleshooting_tips')}:\n\n${t('klipper_alert_check_username')}: ${username}\n${t('klipper_alert_check_password')}\n${t('klipper_alert_verify_login_enabled')}\n${t('klipper_alert_try_browser')}: http://${ip}:${port}\n${t('klipper_alert_check_moonraker_config')}\n${t('klipper_alert_verify_credentials')}`,
+            'error',
+          );
+        }
+      } else {
+        testBtn.textContent = `🔐 ${t('klipper_connection_auth_required')}`;
+        testBtn.className = 'btn btn-warning';
+        console.log(`[TEST] Auth required: ${ip}:${port} - no credentials provided`);
+      }
+    } else {
+      testBtn.textContent = `❌ ${t('klipper_connection_error')}`;
+      testBtn.className = 'btn btn-danger';
+      console.log(`[TEST] Error: ${ip}:${port} - ${response.status} ${response.statusText}`);
+
+      // Показываем советы при ошибке
+      addConsoleMessage(
+        `❌ ${t('klipper_alert_connection_error')} (${response.status})\n\n🔧 ${t('klipper_alert_troubleshooting_tips')}:\n\n${t('klipper_alert_check_printer_online')}\n${t('klipper_alert_verify_ip')}: ${ip}\n${t('klipper_alert_verify_port')}: ${port}\n${t('klipper_alert_try_browser')}: http://${ip}:${port}\n${t('klipper_alert_check_firewall')}\n${t('klipper_alert_verify_moonraker')}`,
+        'error',
+      );
+    }
+  } catch (error) {
+    console.log(`[TEST] Network error: ${error.message}`);
+    testBtn.textContent = `❌ ${t('klipper_connection_network_error')}`;
+    testBtn.className = 'btn btn-danger';
+
+    // Показываем советы при сетевой ошибке
+    alert(
+      `❌ ${t('klipper_alert_network_error')}: ${error.message}\n\n🔧 ${t('klipper_alert_troubleshooting_tips')}:\n\n${t('klipper_alert_check_printer_online')}: http://${ip}:${port}\n${t('klipper_alert_verify_ip')}: ${ip}\n${t('klipper_alert_verify_port')}: ${port}\n${t('klipper_alert_try_browser')}: http://${ip}:${port}\n${t('klipper_alert_check_firewall')}\n${t('klipper_alert_verify_moonraker')}\n${t('klipper_alert_check_port_forwarding')}`,
+    );
+  } finally {
+    testBtn.disabled = false;
+
+    // Через 3 секунды возвращаем кнопку к исходному состоянию
+    setTimeout(() => {
+      testBtn.textContent = originalText;
+      testBtn.className = originalClass;
+    }, 3000);
+  }
+}
+
+// Флаги для предотвращения множественных запусков
+let isDiagnosing = false;
+let isAuthTesting = false;
+let isConnectionTesting = false;
+
+// Функция диагностики подключения к Klipper (упрощенная)
+async function diagnoseKlipperConnection() {
+  if (!currentAuthPrinter) return;
+
+  // Проверяем, не запущена ли уже диагностика
+  if (isDiagnosing) {
+    console.log('[DIAGNOSE] Diagnosis already in progress, skipping...');
+    return;
+  }
+
+  // Устанавливаем флаг
+  isDiagnosing = true;
+
+  console.log(`[DIAGNOSE] Starting diagnosis for ${currentAuthPrinter.name}...`);
+
+  try {
+    const results = [];
+
+    // Тестируем только порты, которые ввел пользователь для принтера
+    const portsToTest = [
+      currentAuthPrinter.port, // Основной порт принтера
+      currentAuthPrinter.webPort, // Веб-порт принтера (если есть)
+    ].filter((port, index, arr) => port && arr.indexOf(port) === index); // Убираем дубликаты и пустые значения
+
+    let workingPort = null;
+
+    // Тестируем каждый порт
+    for (const port of portsToTest) {
+      if (workingPort) break;
+
+      try {
+        const response = await fetch(`http://${currentAuthPrinter.ip}:${port}/printer/info`, {
+          signal: AbortSignal.timeout(3000),
+        });
+        if (response.ok) {
+          workingPort = port;
+          results.push(`✅ Port ${port}: OK`);
+        } else {
+          results.push(`❌ Port ${port}: ${response.status}`);
+        }
+      } catch (error) {
+        results.push(`❌ Port ${port}: Failed`);
+      }
+    }
+
+    // Просто логируем результаты
+    const resultText = results.join('\n');
+    console.log(`[DIAGNOSE] Results:\n${resultText}`);
+
+    if (workingPort) {
+      console.log(`[DIAGNOSE] Working port found: ${workingPort}`);
+    } else {
+      console.log(`[DIAGNOSE] No working ports found`);
+    }
+  } catch (error) {
+    console.error('[DIAGNOSE] Error:', error);
+  } finally {
+    // Сбрасываем флаг диагностики
+    isDiagnosing = false;
+  }
+}
+
+// ===== ФУНКЦИЯ ДЛЯ КНОПОК ПОКАЗА/СКРЫТИЯ ЧУВСТВИТЕЛЬНЫХ ДАННЫХ =====
+function setupToggleVisibilityButtons() {
+  // Находим все кнопки показа/скрытия
+  document.querySelectorAll('.toggle-visibility').forEach((button) => {
+    button.addEventListener('click', function () {
+      const targetId = this.getAttribute('data-target');
+      const input = document.getElementById(targetId);
+
+      if (input) {
+        // Переключаем тип поля между password и text
+        if (input.type === 'password') {
+          input.type = 'text';
+          this.textContent = '🙈'; // Закрытые глаза - данные видны
+        } else {
+          input.type = 'password';
+          this.textContent = '👁️'; // Открытые глаза - данные скрыты
+        }
+      }
+    });
+  });
+}
+
+/**
+ * Настраивает автоматическую разблокировку полей Bambu Lab при фокусе
+ */
+function setupBambuFieldAutoUnlock() {
+  // Поля для добавления принтера
+  const accessCodeInput = document.getElementById('accessCode');
+  const serialNumberInput = document.getElementById('serialNumber');
+
+  // Поля для редактирования принтера
+  const editAccessCodeInput = document.getElementById('editAccessCode');
+  const editSerialNumberInput = document.getElementById('editSerialNumber');
+
+  // Функция для настройки автоматической разблокировки поля
+  const setupFieldAutoUnlock = (input) => {
+    if (!input) return;
+
+    input.addEventListener('focus', function () {
+      // При фокусе на поле, временно показываем его для ввода
+      if (this.type === 'password') {
+        this.type = 'text';
+        // Через 3 секунды после потери фокуса скрываем снова
+        const hideAfterBlur = () => {
+          setTimeout(() => {
+            if (document.activeElement !== this) {
+              this.type = 'password';
+            }
+          }, 3000);
+        };
+        this.addEventListener('blur', hideAfterBlur, { once: true });
+      }
+    });
+  };
+
+  // Настраиваем все поля
+  setupFieldAutoUnlock(accessCodeInput);
+  setupFieldAutoUnlock(serialNumberInput);
+  setupFieldAutoUnlock(editAccessCodeInput);
+  setupFieldAutoUnlock(editSerialNumberInput);
+}
+
+// ===== ПЕРЕКЛЮЧЕНИЕ ТЕМЫ =====
+function toggleTheme() {
+  const root = document.documentElement;
+  const currentTheme = root.getAttribute('data-theme');
+  const icon = document.getElementById('themeIcon');
+
+  if (currentTheme === 'light') {
+    root.removeAttribute('data-theme');
+    if (icon) icon.textContent = '🌙';
+    localStorage.setItem('appTheme', 'dark');
+  } else {
+    root.setAttribute('data-theme', 'light');
+    if (icon) icon.textContent = '☀️';
+    localStorage.setItem('appTheme', 'light');
+  }
+}
+
+// Загрузка сохраненной темы при старте
+const savedTheme = localStorage.getItem('appTheme');
+if (savedTheme === 'light') {
+  document.documentElement.setAttribute('data-theme', 'light');
+  setTimeout(() => {
+    const icon = document.getElementById('themeIcon');
+    if (icon) icon.textContent = '☀️';
+  }, 100);
+}
+
+// ============================================================================
+// SMART PLUGS INTEGRATION (TUYA & HOME ASSISTANT)
+// ============================================================================
+
+/**
+ * Открыть модальное окно настройки умных розеток
+ */
+async function openSmartPlugsModal() {
+  const modal = document.getElementById('smartPlugsModal');
+  modal.style.display = 'block';
+
+  // Обновить переводы
+  updateInterfaceLanguage();
+
+  // Загрузить сохраненные настройки Tuya
+  const tuyaConfig = await window.electronAPI.storeGet('tuyaConfig');
+  if (tuyaConfig) {
+    // Всегда загружаем настройки, даже если secret некорректный
+    document.getElementById('tuyaRegion').value =
+      tuyaConfig.baseUrl || 'https://openapi.tuyaeu.com';
+    document.getElementById('tuyaAccessId').value = tuyaConfig.accessId || '';
+
+    // Если secret сохранен - расшифровываем и показываем точками
+    if (tuyaConfig.accessSecret && typeof tuyaConfig.accessSecret === 'string') {
+      const secretInput = document.getElementById('tuyaAccessSecret');
+      try {
+        // Расшифровываем secret для проверки соединения
+        const decryptedSecret = await window.electronAPI.decrypt(tuyaConfig.accessSecret);
+        if (decryptedSecret && typeof decryptedSecret === 'string') {
+          secretInput.value = decryptedSecret;
+          secretInput.dataset.hasSaved = 'true';
+
+          // Показываем как точки (password-like)
+          secretInput.type = 'password';
+
+          // При фокусе - показываем текст для редактирования
+          secretInput.addEventListener(
+            'focus',
+            function () {
+              this.type = 'text';
+              this.select(); // Выделяем весь текст для удобства замены
+            },
+            { once: true },
+          );
+
+          // При потере фокуса - снова скрываем
+          secretInput.addEventListener('blur', function () {
+            if (this.value && this.dataset.hasSaved === 'true') {
+              this.type = 'password';
+            }
+          });
+        }
+      } catch (error) {
+        console.error('[Tuya] Error decrypting secret:', error);
+      }
+    }
+  }
+
+  // Загрузить сохраненные настройки Home Assistant
+  const haConfig = await window.electronAPI.storeGet('homeassistantConfig');
+  if (haConfig) {
+    // Всегда загружаем URL, даже если токен некорректный
+    document.getElementById('haBaseUrl').value = haConfig.baseUrl || '';
+
+    // Если token сохранен - показываем плейсхолдер и расшифрованный токен
+    if (haConfig.token && typeof haConfig.token === 'string') {
+      const tokenInput = document.getElementById('haToken');
+      try {
+        // Расшифровываем токен для проверки соединения
+        const decryptedToken = await window.electronAPI.decrypt(haConfig.token);
+        if (decryptedToken && typeof decryptedToken === 'string') {
+          tokenInput.value = decryptedToken;
+          tokenInput.dataset.hasSaved = 'true';
+
+          // Делаем поле password-like (показываем звездочки)
+          tokenInput.style.webkitTextSecurity = 'disc';
+          tokenInput.style.MozTextSecurity = 'disc';
+
+          // При фокусе - показываем текст для редактирования
+          tokenInput.addEventListener(
+            'focus',
+            function () {
+              this.style.webkitTextSecurity = 'none';
+              this.style.MozTextSecurity = 'none';
+            },
+            { once: true },
+          );
+        }
+      } catch (error) {
+        console.error('[HomeAssistant] Error decrypting token:', error);
+      }
+    }
+  }
+
+  // Определить, какая система управления была настроена ранее
+  let defaultPlugType = 'tuya'; // По умолчанию Tuya
+
+  // Проверить, есть ли настроенный Home Assistant
+  if (haConfig && haConfig.baseUrl && haConfig.token && typeof haConfig.token === 'string') {
+    defaultPlugType = 'homeassistant';
+  }
+  // Если нет HA, проверить Tuya
+  else if (
+    tuyaConfig &&
+    tuyaConfig.baseUrl &&
+    tuyaConfig.accessId &&
+    tuyaConfig.accessSecret &&
+    typeof tuyaConfig.accessSecret === 'string'
+  ) {
+    defaultPlugType = 'tuya';
+  }
+
+  // Установить фокус на ранее выбранной системе
+  selectPlugType(defaultPlugType);
+}
+
+/**
+ * Закрыть модальное окно настройки умных розеток
+ */
+function closeSmartPlugsModal() {
+  const modal = document.getElementById('smartPlugsModal');
+  modal.style.display = 'none';
+  showTuyaStatus('', '');
+  showHAStatus('', '');
+}
+
+/**
+ * Открыть помощь по настройке умных розеток
+ */
+function openSmartPlugsHelp() {
+  openGuide(document.querySelector('input[name="plugType"]:checked')?.value || 'tuya');
+}
+
+// ===== МОДАЛЬНОЕ ОКНО ПОДТВЕРЖДЕНИЯ ВЫКЛЮЧЕНИЯ ПИТАНИЯ =====
+
+let pendingPowerOffPrinterId = null;
+
+function openPowerOffConfirmModal(printerId) {
+  pendingPowerOffPrinterId = printerId;
+  const printer = printers.find((p) => p.id === printerId);
+  if (!printer) return;
+
+  // Обновляем переводы
+  updateInterfaceLanguage();
+
+  // Устанавливаем имя принтера
+  const printerNameElement = document.getElementById('powerOffPrinterName');
+  if (printerNameElement) {
+    printerNameElement.textContent = printer.name;
+  }
+
+  const nozzle = getNozzleTemperature(printer);
+  const warning = document.getElementById('powerOffHotNozzle');
+  warning.hidden = nozzle <= SAFE_TEMPERATURE.nozzle;
+  warning.textContent = t('power_off_hot_nozzle', {
+    temp: Math.round(nozzle),
+    limit: SAFE_TEMPERATURE.nozzle,
+  });
+
+  // Показываем модальное окно
+  const modal = document.getElementById('powerOffConfirmModal');
+  if (modal) {
+    modal.style.display = 'block';
+  }
+}
+
+function closePowerOffConfirmModal() {
+  pendingPowerOffPrinterId = null;
+  const modal = document.getElementById('powerOffConfirmModal');
+  if (modal) {
+    modal.style.display = 'none';
+  }
+}
+
+async function confirmPowerOff() {
+  if (!pendingPowerOffPrinterId) return;
+
+  const printerId = pendingPowerOffPrinterId;
+  const printer = printers.find((p) => p.id === printerId);
+
+  closePowerOffConfirmModal();
+
+  if (!printer) return;
+
+  try {
+    let result;
+
+    // Выключаем розетку
+    if (printer.tuyaDeviceId) {
+      result = await window.electronAPI.tuyaControlDevice(printerId, 'turn_off');
+    } else if (printer.haEntityId) {
+      result = await window.electronAPI.haControlSwitch(printerId, 'turn_off');
+
+      // Если ошибка подключения, попробовать переподключиться
+      if (
+        !result.success &&
+        result.error &&
+        result.error.includes('not configured or connection failed')
+      ) {
+        console.log('Attempting to reconnect to Home Assistant...');
+        const reconnectResult = await window.electronAPI.haReconnect();
+        if (reconnectResult.success) {
+          // Повторить попытку после переподключения
+          result = await window.electronAPI.haControlSwitch(printerId, 'turn_off');
+        }
+      }
+
+    }
+
+    if (result && result.success) {
+      setTimeout(() => {
+        updatePrinterPowerStatus(printerId);
+      }, 500);
+    } else {
+      alert(
+        `${t('power_control_error')}: ${result ? result.error : 'Unknown error'}`,
+      );
+    }
+  } catch (error) {
+    alert(`${t('error')}: ${error.message}`);
+  }
+}
+
+// ===== UPDATE CHECKER =====
+
+let updateInfo = null;
+
+/**
+ * Обработчик события о доступном обновлении
+ */
+if (window.electronAPI && window.electronAPI.onUpdateAvailable) {
+  window.electronAPI.onUpdateAvailable((info) => {
+    updateInfo = info;
+    showUpdateNotification(info);
+  });
+}
+
+/**
+ * Показать уведомление об обновлении
+ */
+function showUpdateNotification(info) {
+  if (!info || !info.hasUpdate) return;
+
+  // Обновляем переводы
+  updateInterfaceLanguage();
+
+  const modal = document.getElementById('updateAvailableModal');
+
+  // Восстанавливаем оригинальные стили и контент
+  const infoBox = modal?.querySelector('.info-box');
+  if (infoBox) {
+    infoBox.style.background = 'rgba(76, 175, 80, 0.1)';
+    infoBox.style.borderLeft = '3px solid #4caf50';
+  }
+
+  const titleEl = modal?.querySelector('.modal-header h2');
+  if (titleEl) {
+    titleEl.innerHTML = '🎉 <span data-i18n="update_available_title">New Version Available</span>';
+  }
+
+  const messageEl = modal?.querySelector('.info-box p:first-child strong');
+  if (messageEl) {
+    messageEl.innerHTML = '<span data-i18n="update_new_version">A new version is available!</span>';
+  }
+
+  const recommendationEl = modal?.querySelector('.info-box p:last-child');
+  if (recommendationEl) {
+    recommendationEl.innerHTML =
+      '<span data-i18n="update_recommendation">We recommend updating to get the latest features and improvements.</span>';
+  }
+
+  setUpdateDownloadButton(true);
+
+  // Применяем переводы
+  updateInterfaceLanguage();
+
+  // Заполняем информацию о версиях
+  const currentVersionEl = document.getElementById('updateCurrentVersion');
+  const latestVersionEl = document.getElementById('updateLatestVersion');
+
+  if (currentVersionEl) currentVersionEl.textContent = info.currentVersion;
+  if (latestVersionEl) latestVersionEl.textContent = info.latestVersion;
+
+  // Показываем модальное окно
+  if (modal) {
+    modal.style.display = 'block';
+  }
+
+  // Логируем в консоль
+  addConsoleMessage(
+    `🎉 ${t('update_available_console')}: ${info.latestVersion}`,
+    'success',
+  );
+}
+
+/**
+ * Закрыть модальное окно обновления
+ */
+function closeUpdateModal() {
+  const modal = document.getElementById('updateAvailableModal');
+  if (modal) {
+    modal.style.display = 'none';
+
+    // Восстанавливаем оригинальные стили для следующего показа
+    const infoBox = modal.querySelector('.info-box');
+    if (infoBox) {
+      infoBox.style.background = 'rgba(76, 175, 80, 0.1)';
+      infoBox.style.borderLeft = '3px solid #4caf50';
+    }
+  }
+}
+
+// Зелёная кнопка — есть новая версия, серая и неактивная — версия последняя
+function setUpdateDownloadButton(hasUpdate) {
+  document.getElementById('updateDownloadBtn').disabled = !hasUpdate;
+  document.getElementById('updateLatestVersion').style.color = hasUpdate ? '#4caf50' : '#888';
+  document.getElementById('updateDownloadText').dataset.i18n = hasUpdate
+    ? 'update_download'
+    : 'update_not_needed';
+  document.getElementById('updateLaterText').dataset.i18n = hasUpdate ? 'update_later' : 'close';
+  updateInterfaceLanguage();
+}
+
+/**
+ * Скачать обновление
+ */
+function downloadUpdate() {
+  if (updateInfo && updateInfo.releaseUrl) {
+    window.electronAPI.openReleasePage(updateInfo.releaseUrl);
+    closeUpdateModal();
+  }
+}
+
+/**
+ * Ручная проверка обновлений
+ */
+async function manualCheckForUpdates() {
+  // Показываем индикатор загрузки
+  addConsoleMessage('🔍 ' + (t('checking_updates')), 'info');
+
+  try {
+    const info = await window.electronAPI.checkForUpdates();
+
+    if (info.hasUpdate) {
+      // Есть обновление - показываем модальное окно с информацией
+      updateInfo = info;
+      showUpdateNotification(info);
+    } else {
+      updateInfo = null;
+      // Нет обновлений - показываем модальное окно с подтверждением
+      showNoUpdateModal(info);
+    }
+  } catch (error) {
+    // Ошибка - показываем модальное окно с ошибкой
+    alert((t('update_check_error')) + ': ' + error.message);
+  }
+}
+
+/**
+ * Показать модальное окно "Обновлений нет"
+ */
+function showNoUpdateModal(info) {
+  // Обновляем переводы
+  updateInterfaceLanguage();
+
+  // Заполняем информацию о текущей версии
+  const currentVersionEl = document.getElementById('updateCurrentVersion');
+  const latestVersionEl = document.getElementById('updateLatestVersion');
+  const modal = document.getElementById('updateAvailableModal');
+  const titleEl = modal?.querySelector('.modal-header h2');
+  const messageEl = modal?.querySelector('.info-box p:first-child strong');
+  const recommendationEl = modal?.querySelector('.info-box p:last-child');
+
+  if (currentVersionEl) currentVersionEl.textContent = info.currentVersion;
+  if (latestVersionEl) latestVersionEl.textContent = info.currentVersion;
+
+  // Меняем стиль модального окна для "нет обновлений"
+  const infoBox = modal?.querySelector('.info-box');
+  if (infoBox) {
+    infoBox.style.background = 'rgba(76, 175, 80, 0.1)';
+    infoBox.style.borderLeft = '3px solid #4caf50';
+  }
+
+  // Меняем заголовок
+  if (titleEl) {
+    titleEl.innerHTML = '✅ <span data-i18n="update_up_to_date_title">You\'re Up to Date!</span>';
+    updateInterfaceLanguage();
+  }
+
+  // Меняем сообщение
+  if (messageEl) {
+    messageEl.innerHTML =
+      '<span data-i18n="update_no_updates_message">You are running the latest version!</span>';
+    updateInterfaceLanguage();
+  }
+
+  // Меняем рекомендацию
+  if (recommendationEl) {
+    recommendationEl.innerHTML =
+      '<span data-i18n="update_no_updates_text">Your application is up to date. Check back later for new features and improvements.</span>';
+    updateInterfaceLanguage();
+  }
+
+  setUpdateDownloadButton(false);
+
+  // Показываем модальное окно
+  if (modal) {
+    modal.style.display = 'block';
+  }
+
+  // Логируем в консоль
+  addConsoleMessage(
+    `✅ ${t('no_updates')}: ${info.currentVersion}`,
+    'success',
+  );
+}
+
+/**
+ * Выбрать тип подключения (Tuya или Home Assistant)
+ */
+function selectPlugType(type) {
+  // Обновить radio buttons
+  const radios = document.querySelectorAll('input[name="plugType"]');
+  radios.forEach((radio) => {
+    radio.checked = radio.value === type;
+  });
+
+  // Показать/скрыть секции
+  const tuyaSection = document.getElementById('tuyaConfigSection');
+  const haSection = document.getElementById('homeassistantConfigSection');
+
+  if (type === 'tuya') {
+    tuyaSection.style.display = 'block';
+    haSection.style.display = 'none';
+  } else if (type === 'homeassistant') {
+    tuyaSection.style.display = 'none';
+    haSection.style.display = 'block';
+  }
+}
+
+/**
+ * Показать статус сообщение в модальном окне Tuya
+ */
+function showTuyaStatus(message, type) {
+  const statusEl = document.getElementById('tuyaStatus');
+  statusEl.textContent = message;
+  statusEl.className = 'status-message';
+  if (type) {
+    statusEl.classList.add(`status-${type}`);
+  }
+  if (message) {
+    statusEl.style.display = 'block';
+  } else {
+    statusEl.style.display = 'none';
+  }
+}
+
+/**
+ * Показать статус сообщение для Home Assistant
+ */
+function showHAStatus(message, type) {
+  const statusEl = document.getElementById('haStatus');
+  if (!statusEl) return;
+
+  statusEl.textContent = message;
+  statusEl.className = 'status-message';
+
+  if (type) {
+    statusEl.classList.add(`status-${type}`);
+  }
+
+  if (message) {
+    statusEl.style.display = 'block';
+    // Автоматически скрыть через 5 секунд для успешных сообщений
+    if (type === 'success') {
+      setTimeout(() => {
+        if (statusEl.textContent === message) {
+          statusEl.style.display = 'none';
+        }
+      }, 5000);
+    }
+  } else {
+    statusEl.style.display = 'none';
+  }
+}
+
+/**
+ * Проверить соединение с Tuya Cloud API
+ */
+async function testTuyaConnection() {
+  const baseUrl = document.getElementById('tuyaRegion').value;
+  const accessId = document.getElementById('tuyaAccessId').value;
+  const secretInput = document.getElementById('tuyaAccessSecret');
+  let accessSecret = secretInput.value;
+
+  // Если поле пустое, но есть сохраненный - используем сохраненный
+  if (!accessSecret && secretInput.dataset.hasSaved === 'true') {
+    const tuyaConfig = await window.electronAPI.storeGet('tuyaConfig');
+    if (tuyaConfig && tuyaConfig.accessSecret) {
+      accessSecret = await window.electronAPI.decrypt(tuyaConfig.accessSecret);
+    }
+  }
+
+  if (!accessId || !accessSecret) {
+    showTuyaStatus('❌ ' + (t('fill_all_fields')), 'error');
+    return;
+  }
+
+  showTuyaStatus('🔄 ' + (t('testing_connection')), 'info');
+
+  try {
+    const result = await window.electronAPI.setupTuya({
+      baseUrl,
+      accessId,
+      accessSecret,
+    });
+
+    if (result.success) {
+      showTuyaStatus('✅ ' + (t('connection_success')), 'success');
+    } else {
+      showTuyaStatus(`❌ ${t('error')}: ${result.error}`, 'error');
+    }
+  } catch (error) {
+    showTuyaStatus(`❌ ${t('error')}: ${error.message}`, 'error');
+  }
+}
+
+/**
+ * Сохранить настройки Tuya
+ */
+async function saveTuyaConfig() {
+  const baseUrl = document.getElementById('tuyaRegion').value;
+  const accessId = document.getElementById('tuyaAccessId').value;
+  const secretInput = document.getElementById('tuyaAccessSecret');
+  let accessSecret = secretInput.value;
+
+  // Если поле пустое, но есть сохраненный - используем сохраненный
+  if (!accessSecret && secretInput.dataset.hasSaved === 'true') {
+    const tuyaConfig = await window.electronAPI.storeGet('tuyaConfig');
+    if (tuyaConfig && tuyaConfig.accessSecret) {
+      accessSecret = await window.electronAPI.decrypt(tuyaConfig.accessSecret);
+    }
+  }
+
+  if (!accessId || !accessSecret) {
+    showTuyaStatus('❌ ' + (t('fill_all_fields')), 'error');
+    return;
+  }
+
+  showTuyaStatus('💾 ' + (t('saving')), 'info');
+
+  try {
+    const result = await window.electronAPI.setupTuya({
+      baseUrl,
+      accessId,
+      accessSecret,
+    });
+
+    if (result.success) {
+      showTuyaStatus('✅ ' + (t('settings_saved')), 'success');
+
+      // Обновляем placeholder для следующего открытия
+      secretInput.dataset.hasSaved = 'true';
+      secretInput.type = 'password';
+
+      setTimeout(() => {
+        closeSmartPlugsModal();
+      }, 2000);
+    } else {
+      showTuyaStatus(`❌ ${t('error')}: ${result.error}`, 'error');
+    }
+  } catch (error) {
+    showTuyaStatus(`❌ ${t('error')}: ${error.message}`, 'error');
+  }
+}
+
+/**
+ * Обновить список устройств Tuya в окне редактирования
+ */
+async function refreshTuyaDevicesInEdit() {
+  const select = document.getElementById('editTuyaDevice');
+  const loadingText = t('loading');
+  const notFoundText = t('tuya_devices_not_found');
+  const errorText = t('error');
+
+  select.innerHTML = `<option value="">${loadingText}</option>`;
+
+  try {
+    const result = await window.electronAPI.tuyaGetDevices();
+
+    if (result.success) {
+      select.innerHTML = `<option value="">${t('tuya_not_connected')}</option>`;
+
+      if (result.devices && result.devices.length > 0) {
+        result.devices.forEach((device) => {
+          const option = document.createElement('option');
+          option.value = device.id;
+          option.textContent = `${device.name} (${device.product_name || t('smart_plug_default')})`;
+          select.appendChild(option);
+        });
+      } else {
+        select.innerHTML = `<option value="">${notFoundText}</option>`;
+      }
+    } else {
+      select.innerHTML = `<option value="">${errorText}</option>`;
+      console.error('Failed to load Tuya devices:', result.error);
+    }
+  } catch (error) {
+    select.innerHTML = `<option value="">${errorText}</option>`;
+    console.error('Error loading Tuya devices:', error);
+  }
+}
+
+/**
+ * Обновить список entities Home Assistant в окне редактирования
+ */
+async function refreshHAEntitiesInEdit() {
+  const select = document.getElementById('editHAEntity');
+  const loadingText = t('loading');
+  const notFoundText = t('ha_devices_not_found');
+  const errorText = t('error');
+
+  select.innerHTML = `<option value="">${loadingText}</option>`;
+
+  try {
+    const result = await window.electronAPI.haGetSwitches();
+
+    if (result.success) {
+      select.innerHTML = `<option value="">${t('ha_not_connected')}</option>`;
+
+      if (result.devices && result.devices.length > 0) {
+        result.devices.forEach((device) => {
+          const option = document.createElement('option');
+          option.value = device.id;
+          option.textContent = `${device.name} (${device.id})`;
+          select.appendChild(option);
+        });
+      } else {
+        select.innerHTML = `<option value="">${notFoundText}</option>`;
+      }
+    } else {
+      // Попробовать переподключиться если ошибка подключения
+      if (result.error && result.error.includes('not configured or connection failed')) {
+        console.log('Attempting to reconnect to Home Assistant...');
+        const reconnectResult = await window.electronAPI.haReconnect();
+        if (reconnectResult.success) {
+          // Повторить запрос после переподключения
+          const retryResult = await window.electronAPI.haGetSwitches();
+          if (retryResult.success && retryResult.devices && retryResult.devices.length > 0) {
+            select.innerHTML = `<option value="">${t('ha_not_connected')}</option>`;
+            retryResult.devices.forEach((device) => {
+              const option = document.createElement('option');
+              option.value = device.id;
+              option.textContent = `${device.name} (${device.id})`;
+              select.appendChild(option);
+            });
+            return;
+          }
+        }
+      }
+
+      select.innerHTML = `<option value="">${errorText}</option>`;
+      console.error('Failed to load HA entities:', result.error);
+    }
+  } catch (error) {
+    select.innerHTML = `<option value="">${errorText}</option>`;
+    console.error('Error loading HA entities:', error);
+  }
+}
+
+/**
+ * Переключить поля устройств в зависимости от выбранного типа
+ */
+async function togglePlugDeviceFields() {
+  const plugType = document.getElementById('editPlugType').value;
+  const tuyaGroup = document.getElementById('editTuyaDeviceGroup');
+  const haGroup = document.getElementById('editHADeviceGroup');
+  const automationSection = document.getElementById('editTuyaAutomation');
+
+  if (plugType === 'tuya') {
+    tuyaGroup.style.display = 'block';
+    haGroup.style.display = 'none';
+    // Автоматически загружаем список Tuya устройств
+    await refreshTuyaDevicesInEdit();
+    // Проверяем, выбрано ли устройство
+    toggleTuyaAutomationSection();
+  } else if (plugType === 'homeassistant') {
+    tuyaGroup.style.display = 'none';
+    haGroup.style.display = 'block';
+    // Автоматически загружаем список Home Assistant entities
+    await refreshHAEntitiesInEdit();
+    // Проверяем, выбрано ли устройство
+    toggleHAAutomationSection();
+  } else {
+    tuyaGroup.style.display = 'none';
+    haGroup.style.display = 'none';
+    automationSection.style.display = 'none';
+  }
+}
+
+/**
+ * Переключить видимость секции автоматизации Tuya
+ */
+function toggleTuyaAutomationSection() {
+  const select = document.getElementById('editTuyaDevice');
+  const automationSection = document.getElementById('editTuyaAutomation');
+
+  if (select && automationSection) {
+    if (select.value) {
+      automationSection.style.display = 'block';
+    } else {
+      automationSection.style.display = 'none';
+    }
+  }
+}
+
+/**
+ * Переключить видимость секции автоматизации Home Assistant
+ */
+function toggleHAAutomationSection() {
+  const select = document.getElementById('editHAEntity');
+  const automationSection = document.getElementById('editTuyaAutomation');
+
+  if (select && automationSection) {
+    if (select.value) {
+      automationSection.style.display = 'block';
+    } else {
+      automationSection.style.display = 'none';
+    }
+  }
+}
+
+/**
+ * Проверить соединение с Home Assistant
+ */
+async function testHomeAssistantConnection() {
+  const baseUrl = document.getElementById('haBaseUrl').value;
+  const token = document.getElementById('haToken').value;
+
+  if (!baseUrl || !token) {
+    showHAStatus('❌ ' + (t('fill_all_fields')), 'error');
+    return;
+  }
+
+  showHAStatus('🔄 ' + (t('testing_connection')), 'info');
+
+  try {
+    const result = await window.electronAPI.setupHomeAssistant({
+      baseUrl,
+      token,
+    });
+
+    if (result.success) {
+      showHAStatus('✅ ' + (t('connection_success')), 'success');
+    } else {
+      showHAStatus(`❌ ${t('error')}: ${result.error}`, 'error');
+    }
+  } catch (error) {
+    showHAStatus(`❌ ${t('error')}: ${error.message}`, 'error');
+  }
+}
+
+/**
+ * Сохранить настройки Home Assistant
+ */
+async function saveHomeAssistantConfig() {
+  const baseUrl = document.getElementById('haBaseUrl').value;
+  const tokenInput = document.getElementById('haToken');
+  let token = tokenInput.value;
+
+  // Если поле пустое, но есть сохраненный - используем сохраненный
+  if (!token && tokenInput.dataset.hasSaved === 'true') {
+    const haConfig = await window.electronAPI.storeGet('homeassistantConfig');
+    if (haConfig && haConfig.token) {
+      token = await window.electronAPI.decrypt(haConfig.token);
+    }
+  }
+
+  if (!baseUrl || !token) {
+    showHAStatus('❌ ' + (t('fill_all_fields')), 'error');
+    return;
+  }
+
+  showHAStatus('💾 ' + (t('saving')), 'info');
+
+  try {
+    const result = await window.electronAPI.setupHomeAssistant({
+      baseUrl,
+      token,
+    });
+
+    if (result.success) {
+      showHAStatus('✅ ' + (t('settings_saved')), 'success');
+
+      // Обновляем placeholder для следующего открытия
+      tokenInput.dataset.hasSaved = 'true';
+      tokenInput.style.webkitTextSecurity = 'disc';
+      tokenInput.style.MozTextSecurity = 'disc';
+    } else {
+      showHAStatus(`❌ ${t('error')}: ${result.error}`, 'error');
+    }
+  } catch (error) {
+    showHAStatus(`❌ ${t('error')}: ${error.message}`, 'error');
+  }
+}
+
+/**
+ * Переключить питание принтера (работает с Tuya и Home Assistant)
+ */
+async function togglePrinterPower(printerId) {
+  const printer = printers.find((p) => p.id === printerId);
+  if (!printer) return;
+
+  // Проверяем, есть ли подключенная розетка
+  if (!printer.tuyaDeviceId && !printer.haEntityId) {
+    alert(t('plug_not_configured'));
+    return;
+  }
+
+  try {
+    // Сначала проверяем текущее состояние розетки
+    let currentStatus;
+    if (printer.tuyaDeviceId) {
+      currentStatus = await window.electronAPI.tuyaGetDeviceStatus(printerId);
+    } else if (printer.haEntityId) {
+      currentStatus = await window.electronAPI.haGetSwitchStatus(printerId);
+    }
+
+    // Проверяем, удалось ли получить статус
+    if (currentStatus && currentStatus.success === false) {
+      // Если устройство не связано или произошла ошибка
+      if (currentStatus.linked === false) {
+        alert(t('plug_not_configured'));
+      } else if (currentStatus.error) {
+        alert(`${t('power_control_error')}: ${currentStatus.error}`);
+      } else {
+        alert(t('power_control_error'));
+      }
+      return;
+    }
+
+    // Если розетка включена, показываем модальное окно подтверждения
+    if (currentStatus && currentStatus.success && currentStatus.isOn) {
+      openPowerOffConfirmModal(printerId);
+      return;
+    }
+
+    // Если розетка выключена, включаем её без подтверждения
+    let result;
+    if (printer.tuyaDeviceId) {
+      result = await window.electronAPI.tuyaControlDevice(printerId, 'turn_on');
+    } else if (printer.haEntityId) {
+      result = await window.electronAPI.haControlSwitch(printerId, 'turn_on');
+
+      // Если ошибка подключения, попробовать переподключиться
+      if (
+        !result.success &&
+        result.error &&
+        result.error.includes('not configured or connection failed')
+      ) {
+        console.log('Attempting to reconnect to Home Assistant...');
+        const reconnectResult = await window.electronAPI.haReconnect();
+        if (reconnectResult.success) {
+          // Повторить попытку после переподключения
+          result = await window.electronAPI.haControlSwitch(printerId, 'turn_on');
+        }
+      }
+
+    }
+
+    if (result && result.success) {
+      setTimeout(() => {
+        updatePrinterPowerStatus(printerId);
+      }, 500);
+    } else {
+      alert(
+        `${t('power_control_error')}: ${result ? result.error : 'Unknown error'}`,
+      );
+    }
+  } catch (error) {
+    alert(`${t('error')}: ${error.message}`);
+  }
+}
+
+/**
+ * Обновить статус питания принтера в UI (работает с Tuya и Home Assistant)
+ */
+async function updatePrinterPowerStatus(printerId) {
+  const printer = printers.find((p) => p.id === printerId);
+  if (!printer) return;
+
+  try {
+    let result;
+
+    // Определяем тип подключения
+    if (printer.tuyaDeviceId) {
+      result = await window.electronAPI.tuyaGetDeviceStatus(printerId);
+    } else if (printer.haEntityId) {
+      result = await window.electronAPI.haGetSwitchStatus(printerId);
+    } else {
+      return; // Розетка не подключена
+    }
+
+    if (result.success && result.linked) {
+      window.electronAPI.sendPrinterPowerState(String(printerId), result.isOn);
+    }
+  } catch (error) {
+    console.error('Error updating power status:', error);
+  }
+}
+
+/** Окно «Своя локализация»: где инструкция, папка с файлами и куда прислать перевод. */
+function openLocalizationModal() {
+  document.getElementById('localizationModal').style.display = 'block';
+}
+
+function closeLocalizationModal() {
+  document.getElementById('localizationModal').style.display = 'none';
+}
+
+/**
+ * Открыть внешнюю ссылку
+ */
+function openExternalUrl(url) {
+  window.electronAPI.openExternalLink(url);
+}
+
+// Слушатели событий для автоматического управления питанием
+window.electronAPI.onPrinterPoweredOff((data) => {
+  console.log('[SmartPlug] Printer powered off:', data);
+
+  // Обновить UI
+  updatePrinterPowerStatus(data.printerId);
+
+  // Отправить уведомление в Telegram (если включено)
+  const printer = printers.find((p) => p.id === data.printerId);
+  if (printer && telegramConfig.enabled && telegramConfig.notifications.powerOff) {
+    let reasonText = '';
+    let eventText = '';
+
+    switch (data.reason) {
+      case 'auto_shutdown_after_complete':
+        reasonText =
+          t('power_off_reason_complete');
+        eventText = '🔌 ' + (t('power_off_auto'));
+        break;
+      case 'auto_shutdown_after_error':
+        reasonText = t('power_off_reason_error');
+        eventText = '⚠️ ' + (t('power_off_error'));
+        break;
+      default:
+        reasonText = data.reason;
+        eventText = '🔌 ' + (t('power_off'));
+    }
+
+    sendTelegramNotification({
+      printerName: data.printerName || printer.name,
+      printerIP: printer.ip,
+      event: eventText,
+      message: reasonText,
+    });
+  }
+});
+
+window.electronAPI.onPrinterEmergencyShutdown((data) => {
+  console.log('[SmartPlug] Emergency shutdown:', data);
+
+  // Обновить UI
+  updatePrinterPowerStatus(data.printerId);
+
+  // Показать критическое предупреждение
+  alert(
+    t('emergency_alert', {
+      name: data.printerName,
+      reason: data.reason === 'overheat' ? t('emergency_overheat') : data.reason,
+      temp: data.temperature,
+    }),
+  );
+
+  // Отправить КРИТИЧЕСКОЕ уведомление в Telegram (если включено)
+  const printer = printers.find((p) => p.id === data.printerId);
+  if (printer && telegramConfig.enabled && telegramConfig.notifications.emergencyShutdown) {
+    const criticalMessage = t('emergency_telegram', {
+      temp: data.temperature,
+      reason: data.reason === 'overheat' ? t('emergency_overheat') : data.reason,
+    });
+
+    sendTelegramNotification({
+      printerName: data.printerName || printer.name,
+      printerIP: printer.ip,
+      event: t('emergency_title'),
+      message: criticalMessage,
+    });
+  }
+});

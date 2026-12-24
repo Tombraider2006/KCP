@@ -1,0 +1,1235 @@
+# Русский перевод программы 3D Printer Control Panel.
+#
+# Как сделать свой перевод:
+#   1. В программе: меню Language → «Своя локализация…» → ссылка на папку languages.
+#   2. Скопируйте en.txt или ru.txt под новым именем, например de.txt. Если Windows
+#      не даёт сохранять файл в этой папке, правьте копию на рабочем столе, а затем
+#      перенесите её в папку. Сами en.txt и ru.txt не меняйте: обновление программы
+#      их перезаписывает. Файлы с другими именами сохраняются.
+#   3. Впишите свой код и название языка в две строки ниже и переведите текст
+#      справа от знака «=». Слева от «=» ничего не меняйте.
+#   4. Перезапустите программу: язык появится в меню Language.
+#   Файлы, имя которых начинается с «_», программа не читает.
+#
+# Правила: одна строка — один текст; \n — перенос строки; слова в фигурных скобках
+# ({name}, {count}…) программа заменяет сама, их надо сохранить; из тегов работают
+# только <strong>, <b>, <em>, <i>, <u>, <code>, <br>. Строки с «#» — пояснения.
+# Если строки нет, программа покажет её по-английски. Кодировка файла — UTF-8.
+
+language.code = ru
+language.name = Русский
+
+# Статусы
+counter_printing = Печатает
+counter_offline = Выключен или не в сети
+counter_ready = Свободен
+counter_paused = Пауза
+counter_error = Ошибка
+ready = Готов
+printing = Печатает
+error = Ошибка
+offline = Оффлайн
+inactive = Неактивен
+paused = На паузе
+complete = Завершено
+
+# Состояния
+ready_state = Готов к печати
+printing_state = Печатает
+paused_state = На паузе
+error_state = Ошибка
+complete_state = Печать завершена
+cancelled_state = Отменено
+standby_state = Ожидание
+
+# Интерфейс
+title = 🖨️ 3D Printer Control Panel
+add_printer = ➕ Добавить принтер
+test_all = 🔗 Проверить связь
+polling_interval = Интервал опроса:
+printer_status = 📊 Статус принтеров
+event_log = 📋 Лог событий
+clear_log = 🗑️ Очистить
+export_log = 📥 Экспорт
+no_printers = Нет добавленных принтеров
+add_first_printer = Добавить первый принтер
+
+# Подсказки кнопок управления принтерами
+addManualHint = ➕ Добавить по IP
+scanHint = 🔍 Найти в сети
+importHint = 📥 Восстановить резервную копию
+exportHint = 📤 Сохранить конфигурацию
+deleteAllHint = 🗑️ Удалить все
+
+# Авторизация Klipper
+klipper_auth_title = 🔐 Авторизация Klipper
+klipper_auth_desc = Принтер требует авторизацию для подключения
+klipper_auth_username = Имя пользователя:
+klipper_auth_password = Пароль:
+klipper_auth_save_creds = Сохранить учетные данные
+klipper_auth_test_connection = Тест с авторизацией
+klipper_auth_testing = Тестирование авторизации...
+klipper_auth_cancel = Отмена
+klipper_auth_success = Подключение успешно!
+klipper_auth_failed = Ошибка авторизации. Проверьте учетные данные.
+klipper_auth_username_placeholder = Введите имя пользователя
+klipper_auth_password_placeholder = Введите пароль
+
+# Диагностика Klipper
+klipper_diagnose_title = 🔧 Диагностика подключения
+
+# Klipper Authorization Help
+klipper_auth_help_title = Зачем нужна авторизация?
+klipper_auth_help_security = Безопасность: Защита принтера от несанкционированного доступа
+klipper_auth_help_remote = Удаленный доступ: Подключение к принтеру через интернет
+klipper_auth_help_moonraker = Настройка Moonraker: Если включена авторизация в конфиге
+klipper_auth_help_optional = Не всегда нужно: Многие принтеры работают без авторизации
+
+# Klipper Connection Test
+klipper_connection_test = Проверить подключение
+klipper_connection_success = Принтер подключается без авторизации!
+klipper_connection_auth_required = Принтер требует авторизацию
+klipper_connection_error = Ошибка подключения
+klipper_connection_network_error = Сетевая ошибка: Не удается подключиться к принтеру
+
+# Klipper Alert Messages
+klipper_alert_connection_error = Ошибка подключения
+klipper_alert_network_error = Сетевая ошибка
+klipper_alert_auth_failed = Ошибка авторизации
+klipper_alert_no_token = Токен не получен
+klipper_alert_login_failed = Ошибка входа
+klipper_alert_troubleshooting_tips = Советы по устранению неполадок
+klipper_alert_check_printer_online = 1. Проверьте, что принтер включен
+klipper_alert_verify_ip = 2. Проверьте IP адрес
+klipper_alert_verify_port = 3. Проверьте порт
+klipper_alert_try_browser = 4. Попробуйте открыть в браузере
+klipper_alert_check_firewall = 5. Проверьте настройки файрвола
+klipper_alert_verify_moonraker = 6. Убедитесь, что Moonraker запущен
+klipper_alert_check_port_forwarding = 7. Проверьте проброс портов (для удаленного доступа)
+klipper_alert_check_username = 1. Проверьте имя пользователя
+klipper_alert_check_password = 2. Проверьте пароль (специальные символы?)
+klipper_alert_verify_login_enabled = 3. Убедитесь, что вход в Moonraker включен
+klipper_alert_check_moonraker_config = 5. Проверьте конфигурацию Moonraker
+klipper_alert_verify_credentials = 6. Проверьте учетные данные в Moonraker
+
+# Bambu Lab ошибки
+bambu_missing_credentials = Отсутствуют Access Code и Serial Number. Настройте принтер.
+
+# Модальные окна
+add_printer_modal = ➕ Добавить принтер
+edit_printer_modal = ✏️ Изменить принтер
+printer_name = Название принтера:
+printer_type = Тип принтера:
+printer_ip = IP адрес:
+ip_address = IP адрес
+klipper_moonraker = Klipper (Moonraker)
+bambu_lab = Bambu Lab
+web_interface_port_optional = Порт веб-интерфейса (опционально)
+add = Добавить
+cancel = Отмена
+help = Помощь
+moonraker_port = Порт Moonraker:
+web_port = Порт веб-интерфейса (опционально):
+access_code = Код доступа:
+serial_number = Серийный номер
+dev_mode_enabled = Режим разработчика включен на принтере
+dev_mode_warning = ⚠️ Режим разработчика должен быть включен в настройках принтера
+access_code_hint = Получите в настройках принтера → Сеть → Код доступа
+serial_number_hint = Найдите на наклейке принтера или в настройках
+add_button = Добавить
+save_button = Сохранить
+cancel_button = Отмена
+
+# Информация принтера
+address = Адрес:
+state = Состояние:
+file = Файл:
+progress = Прогресс:
+temperatures = Температуры
+updated = Обновлено:
+no_file = Нет файла
+nozzle = Сопло:
+bed = Стол:
+chamber = Камера:
+
+# Действия
+edit = ✏️ Изменить
+test = 🔄 Проверить
+remove = 🗑️ Удалить
+
+# Сообщения
+panel_started = 🚀 3D Printer Control Panel запущен
+add_printers_hint = 📁 Добавьте принтеры: «Настройки» → «Управление принтерами»
+testing_connection = 🔍 Проверяем подключение к
+http_success = Успешное HTTP подключение
+http_failed = Не удалось подключиться по HTTP
+websocket_connected = WebSocket подключен
+websocket_disconnected = WebSocket отключен
+websocket_failed = Не удалось установить WebSocket
+websocket_success = WebSocket успешно подключен
+mqtt_failed = Не удалось подключиться по MQTT
+mqtt_success = MQTT успешно подключен
+using_http_polling = использую HTTP опрос
+connection_error = Ошибка подключения
+printer_added = Добавлен принтер:
+printer_updated = Принтер обновлен
+printer_removed = Удален принтер:
+web_interface_opening = Открываю веб-интерфейс
+web_interface_error = Ошибка открытия веб-интерфейса
+testing_all = 🚀 Запуск проверки всех подключений...
+testing_complete = ✅ Проверка всех подключений завершена
+interval_changed = 🔄 Интервал опроса изменен на
+seconds = секунд
+fill_fields = Пожалуйста, заполните название принтера и IP адрес
+printer_objects_failed = Не удалось получить объекты принтера
+printer_offline = Принтер offline
+no_data = Нет данных
+no_connection = Нет подключения
+never = Никогда
+
+# Telegram Bot
+telegram_settings = 🤖 Настройки Telegram
+bot_token = Токен бота:
+chat_id = ID чата:
+enable_notifications = Включить уведомления
+notify_on = Уведомлять о:
+print_complete = Завершение печати
+print_start = Начало печати
+print_error = Ошибка запуска печати
+print_paused = Пауза печати
+printer_online = Принтер online
+inefficiency_event = Событие неэффективности
+inefficiency_reason_saved = Сохранение причины неэффективности
+inefficiency_gaps = Простой между заданиями (gaps)
+inefficiency_pauses = Паузы во время печати
+program_start = Запуск программы
+startup_event = 🚀 Запуск программы
+startup_version = Версия
+startup_printers_count = Принтеров в системе
+startup_status = Статус: готово к работе
+inefficiency_notification_event = ⚠️ Неэффективность
+operator_report_event = 📝 Отчет оператора
+inefficiency_gap = Gap (перерыв между печатями)
+inefficiency_pause = Pause (пауза во время печати)
+inefficiency_type = Тип
+inefficiency_duration = Длительность
+inefficiency_start = Начало
+inefficiency_end = Конец
+inefficiency_period = Период
+inefficiency_reason = Причина
+event_print_complete = ✅ Печать завершена
+event_print_error = ❌ Ошибка печати
+event_print_paused = ⏸️ Печать на паузе
+event_printer_offline = 🔌 Принтер отключен
+event_printer_online = 🟢 Принтер подключен
+event_print_start = ▶️ Печать начата
+save = Сохранить
+test_connection = Проверить соединение
+telegram_saved = Настройки Telegram сохранены
+enter_bot_token_chat_id = Введите токен бота и ID чата
+testing_telegram = Проверка соединения Telegram...
+telegram_test_success = Тестовое сообщение Telegram отправлено успешно!
+telegram_test_failed = Не удалось отправить тестовое сообщение Telegram
+get_bot_token_from_botfather = Получите у @BotFather в Telegram
+send_start_to_bot = Отправьте /start вашему боту и проверьте логи
+
+# Printer Management
+add_manage_printers = 🔧 Добавление и управление принтерами
+add_manually = Добавить вручную
+add_manually_hint = ➕ Добавить по IP
+start_scan = Сканировать
+scan_hint = 🔍 Найти в сети
+import_btn = Импорт
+import_hint = 📥 Восстановить резервную копию
+export_btn = Экспорт
+export_hint = 📤 Сохранить конфигурацию
+scanning_network = Сканирование сети...
+found_printers = Найдено принтеров
+no_printers_found = Принтеры не найдены в сети
+scan_tip = Убедитесь, что принтеры включены и подключены к той же сети
+scan_started = Сканирование сети запущено
+scan_complete = Сканирование завершено
+printers_found = принтер(ов) найдено
+scan_error = Ошибка сканирования
+scan_no_results = 🔍 В сети не найдено принтеров
+scan_modal_opened = 🔍 Открыт сканер сети
+scan_already_running = ⚠️ Сканирование уже выполняется
+scan_not_available = ❌ Сканер сети недоступен
+already_added = уже добавлен
+requires_credentials = требуется код доступа и серийный номер
+printer_info_filled = Информация о принтере заполнена из результатов сканирования
+close = Закрыть
+
+# Batch add and export/import
+batch_add_selected = Добавить выбранные
+batch_add_all = Добавить все
+import_error = Ошибка импорта
+select_all = Выбрать все
+deselect_all = Снять выбор
+selected_count = Выбрано
+batch_add_success = Принтеры добавлены
+no_printers_selected = Принтеры не выбраны
+import_file_invalid = Неверный формат файла
+
+# Дополнительные ключи
+printer = Принтер
+
+# Analytics
+analytics = 📈 Аналитика
+period = Период:
+printer_filter = Принтер:
+period_day = За день
+period_week = За неделю
+period_month = За месяц
+period_custom = Произвольный
+custom_from = С
+custom_to = По
+kpi_print_time = Общее время печати
+kpi_idle_time = Общее время простоя
+kpi_efficiency = Эффективность
+kpi_energy_cost = Стоимость энергии
+tab_efficiency = Эффективность
+tab_inefficiency = Неэффективность
+tab_energy = Энергопотребление
+tab_settings = Настройки
+energy_details_title = Детали энергопотребления
+total_consumption = Всего потребление
+energy_cost = Стоимость энергии
+avg_daily = Среднее дневное потребление
+cost_per_kwh = Стоимость за 1 кВт⋅ч
+clear_analytics = Очистить все данные аналитики
+analytics_saved = Стоимость энергии сохранена
+analytics_cleared = Данные аналитики очищены
+export_analytics = 📥 Экспортировать статистику
+energy_settings_title = Настройки стоимости энергии
+clear_data_title = 🗑️ Очистка данных
+clear_orphaned_desc = Удалить данные от удаленных принтеров (рекомендуется):
+clear_orphaned_btn = 🧹 Очистить данные от удаленных принтеров
+clear_printer_desc = Или удалить данные конкретного принтера:
+clear_printer_btn = Очистить
+energy_cost_label = Стоимость за 1 кВтч:
+currency_label = Валюта:
+save_energy_cost = 💾 Сохранить стоимость
+
+# Валюты
+currency_rub = ₽ RUB
+currency_usd = $ USD
+currency_eur = € EUR
+currency_kzt = ₸ KZT
+currency_byn = Br BYN
+currency_kgs = с KGS
+currency_mdl = L MDL
+currency_ils = ₪ ILS
+currency_mnt = ₮ MNT
+export_analytics_hint = Экспорт всех данных аналитики в JSON файл для диагностики проблем
+analytics_exported = Статистика экспортирована
+wattage_title = Мощность принтера (Вт)
+wattage_print = Номинальная мощность (печать, Вт)
+wattage_idle = Мощность простоя (Вт)
+wattage_print_hint = Оценочная средняя мощность во время печати
+wattage_idle_hint = Средняя мощность при простое (электроника/вентиляторы)
+save_wattage = Сохранить мощность
+no_inefficiency = Нет периодов неэффективности
+reason = Причина
+confirm_delete_printer = Вы уверены что хотите удалить принтер
+unknown_printer = Неизвестный принтер
+
+# New Efficiency Tab Translations
+energy_consumption_kwh = Потребление энергии (кВт⋅ч)
+hours = Часы
+efficiency_overview = Обзор эффективности
+efficiency_stats = Статистика
+avg_efficiency = Средняя эффективность
+best_day = Лучший день
+worst_day = Худший день
+total_days = Всего дней
+efficiency_tips = Рекомендации
+eff_tip_good = Отличная эффективность! Ваши принтеры хорошо используются.
+eff_tip_medium = Хорошая эффективность, но есть возможности для улучшения.
+eff_tip_low = Обнаружена низкая эффективность.
+eff_tip_reduce_gaps = Уменьшите перерывы между печатями
+eff_tip_batch = Рассмотрите возможность пакетной печати
+eff_tip_check_ineff = Проверьте вкладку Неэффективность для деталей
+eff_tip_schedule = Оптимизируйте планирование печати
+eff_tip_minimize = Минимизируйте время простоя
+no_data_available = Нет доступных данных
+all_printers = Все принтеры
+
+# Bambu Lab Info Modal
+bambu_info_modal_title = 🎋 Bambu Lab
+bambu_info_message = Принтеры Bambu Lab используют мобильное приложение <strong>Bambu Handy</strong> или <strong>Bambu Studio</strong> для управления.
+bambu_info_no_web = Локальный веб-интерфейс недоступен для данного типа принтера.
+bambu_info_help = Помощь
+
+# Web Server
+web_server_btn_text = Web-сервер
+web_server_modal_title = Настройки Web-сервера
+web_server_port_label = Порт сервера:
+web_server_port_hint = Рекомендуется: 8000-9000
+web_server_status_checking = Проверка...
+web_server_status_running = ✅ Запущен
+web_server_status_stopped = ⭕ Остановлен
+web_server_url_text = Web-интерфейс доступен по адресу:
+web_server_clients_text = Подключенных клиентов:
+web_server_what_is_it_title = Что это?
+web_server_what_is_it_text = Web-сервер позволяет управлять принтерами через браузер с любого устройства в вашей локальной сети. Просто откройте указанный адрес на компьютере, планшете или телефоне.
+web_server_feature1 = Просмотр статуса всех принтеров
+web_server_feature2 = Мониторинг в реальном времени
+web_server_feature3 = Доступ с любого устройства в сети
+web_server_feature4 = Не требует установки
+web_server_btn_start = ▶️ Запустить
+web_server_btn_stop = 🛑 Остановить
+web_server_btn_processing = Обработка...
+web_server_btn_open = Открыть в браузере
+web_server_btn_help = 📖 Помощь
+web_server_btn_close = Закрыть
+
+# Inefficiency Comment Modal
+ineff_comment_modal_title_add = 📝 Добавить комментарий
+ineff_comment_modal_title_edit = ✏️ Редактировать комментарий
+ineff_comment_type_label = Тип:
+ineff_comment_duration_label = Длительность:
+ineff_comment_period = Период:
+ineff_comment_label = Комментарий / Причина:
+ineff_comment_placeholder = Введите причину этого периода неэффективности...
+ineff_comment_hint = 💡 Пример: Замена материала, обслуживание, ожидание деталей, перерыв оператора и т.д.
+ineff_comment_save = 💾 Сохранить комментарий
+ineff_comment_delete = 🗑️ Удалить
+ineff_comment_cancel = Отмена
+ineff_status_no_comment = 📝 Без комментария
+ineff_status_has_comment = ✅ Заполнено
+ineff_btn_add_comment = ➕ Добавить комментарий
+ineff_btn_edit_comment = ✏️ Редактировать
+ineff_btn_view_comment = 👁️ Просмотр
+ineff_type_gap = Перерыв между печатями
+ineff_type_pause = Пауза во время печати
+ineff_comment_saved = Комментарий сохранен
+ineff_comment_deleted = Комментарий удален
+
+# Clear Analytics Modal
+clear_analytics_title = ⚠️ Очистить данные аналитики
+clear_analytics_warning1 = ⚠️ Внимание! Это действие необратимо!
+clear_analytics_warning2 = Все данные аналитики будут безвозвратно удалены, включая:
+clear_analytics_item1 = История времени печати и простоя
+clear_analytics_item2 = Все события изменения статуса
+clear_analytics_item3 = Периоды неэффективности и отчёты операторов
+clear_analytics_item4 = Статистика энергопотребления
+clear_analytics_warning3 = Настройки мощности (ватты, стоимость кВт⋅ч) будут сохранены.
+clear_analytics_confirm = Вы уверены, что хотите продолжить?
+clear_analytics_yes = Да, очистить все данные
+clear_analytics_no = Отмена
+
+# Analytics Help
+analytics_help = ❓ Помощь
+analytics_help_title = Справка по разделу Аналитика
+telegram_help_title = Помощь по настройке Telegram бота
+bambu_help_title = Настройка принтеров Bambu Lab
+
+# Temperature Sensors Modal
+temp_sensors_modal_title = Расширенные настройки температуры
+temp_sensors_for_advanced = Для продвинутых пользователей:
+temp_sensors_description = Настройте, какие датчики температуры отображать.
+temp_sensors_auto_recommended = Оставьте невыбранным для использования автоопределения (рекомендуется для большинства).
+temp_sensors_tip = Совет:
+temp_sensors_tip_text = Выберите только те датчики, которые хотите видеть. Если ничего не выбрано, приложение автоматически определит температуру камеры по имени. Большинству пользователей ничего здесь менять не нужно.
+temp_sensors_save_custom = Сохранить выбор
+temp_sensors_use_auto = Использовать автоопределение
+temp_sensors_chamber_hint = 🏠 Температура камеры
+temp_sensors_mcu_hint = 🔧 Температура платы
+temp_sensors_rpi_hint = 💻 Компьютер хоста
+temp_sensors_room_hint = 🌡️ Температура окружения
+temp_sensors_generic_hint = 📊 Датчик температуры
+
+# Power Off Confirmation
+power_off_confirm_title = Подтверждение выключения
+power_off_confirm_message = Вы уверены, что хотите выключить принтер?
+power_off_confirm_warning = ⚠️ Это немедленно отключит питание принтера. Убедитесь, что печать завершена или приостановлена.
+power_off_confirm_btn = Выключить
+
+# Update Checker
+update_available_title = Доступна новая версия
+update_new_version = Доступна новая версия приложения!
+update_current = Текущая версия:
+update_latest = Новая версия:
+update_recommendation = Рекомендуем обновиться для получения новых функций и улучшений.
+update_later = Позже
+update_download = Скачать обновление
+update_not_needed = Обновление не требуется
+update_available_console = Доступна новая версия
+checking_updates = Проверка обновлений...
+no_updates = Вы используете последнюю версию
+update_check_error = Ошибка проверки обновлений
+update_up_to_date_title = Всё актуально!
+update_no_updates_message = Вы используете последнюю версию!
+update_no_updates_text = Ваше приложение обновлено. Проверьте позже для получения новых функций и улучшений.
+
+# Smart Plugs
+smart_plugs_config = Настройка умных розеток
+smart_plugs_settings = Настройки
+smart_plug_title = Умная розетка
+plug_type = Тип подключения:
+plug_not_configured = Не настроено
+plug_configure_first = Сначала настройте подключение:
+plugs_connection_type = Тип подключения:
+plugs_choose_type = Выберите способ подключения ваших умных розеток:
+plugs_tuya_desc = Прямое подключение к Tuya/Smart Life
+plugs_ha_desc = Универсальное решение для всех брендов
+plugs_easy_setup = Простая настройка
+plugs_tuya_devices = Только Tuya устройства
+plugs_all_brands = Все бренды (Tuya, Яндекс и т.д.)
+plugs_local_control = Локальное управление
+plugs_link_info = Чтобы привязать конкретную умную розетку к принтеру, откройте настройки принтера и выберите устройство из списка.
+
+# Tuya
+tuya_select_device = Выберите Tuya устройство:
+tuya_not_connected = Не подключена
+tuya_automation = Автоматизация:
+tuya_auto_shutdown_complete = Автоотключение после завершения печати
+tuya_shutdown_delay = Задержка отключения (минут):
+tuya_auto_shutdown_error = Автоотключение при ошибке печати
+tuya_auto_shutdown_overheat = Автоотключение при перегреве (MCU > 70°C)
+tuya_preparation = Подготовка:
+tuya_step1 = Зарегистрируйтесь на
+tuya_step2 = Создайте Cloud Project
+tuya_step3 = Получите Access ID и Access Secret
+tuya_step4 = Подпишитесь на Smart Home PaaS API
+tuya_step5 = Свяжите ваш аккаунт Smart Life
+tuya_region = Регион:
+tuya_access_id = Access ID:
+tuya_access_secret = Access Secret:
+tuya_encrypted = ⚠️ Будет храниться в зашифрованном виде
+tuya_secret_saved_hint = 💡 Если сохранен, будет показан точками (кликните для редактирования)
+tuya_test_connection = Проверить соединение
+tuya_devices_not_found = Розетки не найдены
+
+# Home Assistant
+ha_preparation = Подготовка:
+ha_step1 = Установите Home Assistant
+ha_step2 = Добавьте ваши розетки в Home Assistant
+ha_step3 = Создайте Long-Lived Access Token
+ha_step4 = Профиль → Security → Create Token
+ha_url = URL Home Assistant:
+ha_url_hint = Обычно: http://homeassistant.local:8123 или http://IP:8123
+ha_token = Long-Lived Access Token:
+ha_token_hint = Получить: Профиль → Security → Long-lived access tokens
+ha_token_saved_hint = 💡 Если сохранен, будет показан точками (кликните для редактирования)
+ha_test_connection = Проверить соединение
+ha_select_device = Выберите Home Assistant entity:
+ha_not_connected = Не подключена
+saving = Сохранение...
+settings_saved = Настройки сохранены!
+connection_success = Соединение установлено!
+fill_all_fields = Заполните все поля
+
+# Power Control
+power_control_error = Ошибка управления питанием
+
+# Telegram Smart Plugs Notifications
+telegram_power_events = События умных розеток:
+telegram_notify_power_off = Автоотключение питания
+telegram_notify_emergency = Аварийное отключение (перегрев)
+
+# Network Scanner
+adding_printers = ⏳ Добавляю принтеры...
+scan_modal_closed = Окно сканирования закрыто
+
+# Bambu Lab Warning Modal
+bambu_warning_title = ⚠️ Важно: Настройка Bambu Lab
+bambu_warning_message = Для работы с принтерами Bambu Lab необходимо вручную ввести:
+bambu_warning_step1 = 1️⃣ <strong>Код доступа</strong> - получите в настройках принтера → Сеть
+bambu_warning_step2 = 2️⃣ <strong>Серийный номер</strong> - найдите на наклейке принтера
+bambu_warning_step3 = 3️⃣ Нажмите ✏️ <strong>Изменить</strong> на каждом принтере Bambu Lab
+bambu_warning_button = Понятно
+
+# Delete All Button
+deleteAllBtnText = Удалить все
+confirm_delete_all = Вы уверены, что хотите удалить ВСЕ принтеры?
+all_printers_deleted = Удалено принтеров:
+mass_print_btn = Отправить на печать
+mass_print_title = 📤 Массовая отправка файлов
+mass_print_select_file = Выберите файл для печати:
+mass_print_file_types = Поддерживаемые форматы: .gcode
+mass_print_select_printers = Выберите принтеры:
+mass_print_no_printers = Нет готовых принтеров (статус: готов/свободен)
+mass_print_ready = Готов к печати
+mass_print_printing = Печатает
+mass_print_offline = Недоступен
+mass_print_error = Ошибка
+mass_print_send_btn = Отправить на печать
+mass_print_cancel_btn = Отмена
+mass_print_progress_title = Отправка файлов...
+mass_print_success = Файлы успешно отправлены!
+
+# HMS Errors
+hms_errors = Ошибки HMS
+loading_hms = Загрузка статуса HMS...
+hms_hotend_temp_error = Ошибка температуры сопла
+hms_hotend_temp_desc = Температура сопла слишком высокая или низкая
+hms_hotend_temp_solution = Проверьте датчик температуры сопла и проводку
+hms_bed_temp_error = Ошибка температуры стола
+hms_bed_temp_desc = Неисправность датчика температуры стола
+hms_bed_temp_solution = Проверьте датчик температуры стола и проводку
+hms_chamber_temp_error = Ошибка температуры камеры
+hms_chamber_temp_desc = Проблема с датчиком температуры камеры
+hms_chamber_temp_solution = Проверьте датчик температуры камеры
+hms_fan_error = Ошибка вентилятора
+hms_fan_desc = Обнаружена неисправность вентилятора
+hms_fan_solution = Проверьте подключение вентилятора и замените при необходимости
+hms_extruder_error = Ошибка экструдера
+hms_extruder_desc = Проблема с мотором или шестернями экструдера
+hms_extruder_solution = Проверьте мотор экструдера и сборку шестерен
+hms_z_axis_error = Ошибка Z-оси
+hms_z_axis_desc = Проблема с движением Z-оси
+hms_z_axis_solution = Проверьте мотор Z-оси и ходовой винт
+hms_x_axis_error = Ошибка X-оси
+hms_x_axis_desc = Проблема с движением X-оси
+hms_x_axis_solution = Проверьте мотор X-оси и натяжение ремня
+hms_y_axis_error = Ошибка Y-оси
+hms_y_axis_desc = Проблема с движением Y-оси
+hms_y_axis_solution = Проверьте мотор Y-оси и натяжение ремня
+hms_filament_runout = Закончилась нить
+hms_filament_runout_desc = Нить не обнаружена
+hms_filament_runout_solution = Загрузите новую нить и возобновите печать
+hms_door_open = Дверь открыта
+hms_door_open_desc = Дверь принтера открыта
+hms_door_open_solution = Закройте дверь принтера
+hms_unknown_error = Неизвестная ошибка
+hms_unknown_desc = Код ошибки HMS: {code}
+hms_unknown_solution = Проверьте руководство принтера или обратитесь в поддержку
+
+# Print Speed Control
+print_speed = Скорость печати
+current_speed = Обычная (2)
+speed_silent = Тихая
+speed_normal = Обычная
+speed_sport = Спорт
+speed_ludicrous = Безумная
+
+# Temperature Control
+temperature_control = Управление температурой
+nozzle_temperature = Температура сопла (°C)
+bed_temperature = Температура стола (°C)
+set_temperature = Установить
+
+# Fan Control
+fan_control = Управление вентиляторами
+chamber_fan = Вентилятор камеры (%)
+aux_fan = Дополнительный вентилятор (%)
+cooling_fan = Вентилятор охлаждения (%)
+
+# Camera Controls
+live_camera = Живая камера
+turn_led_on = Включить LED
+turn_led_off = Выключить LED
+save_screenshot = Сохранить снимок
+loading_camera = Загрузка потока камеры...
+camera_not_available = Поток камеры недоступен или принтер офлайн
+platform = Платформа
+time = Время
+
+# File Upload
+file_upload = Загрузка файлов
+select_file = Выбрать файл
+upload_file = Загрузить файл
+uploading_file = Загрузка файла...
+upload_success = Файл загружен успешно
+upload_error = Ошибка загрузки файла
+start_print = Начать печать
+printing_file = Печать файла...
+print_started = Печать запущена
+supported_formats = Поддерживаемые форматы: .gcode, .3mf
+file_size_limit = Максимальный размер файла: 100MB
+
+# Unsupported Model
+unsupported_model = Неподдерживаемая модель
+unsupported_model_desc = Эта модель Bambu Lab (серия A1/X1) не полностью поддерживается текущей библиотекой.
+unsupported_model_features = Доступен базовый мониторинг, но расширенные функции как загрузка файлов, управление LED и вентиляторами недоступны.
+print_progress = Прогресс печати
+print_details = Детали печати
+remaining_time = Время до завершения
+current_layer = Текущий слой
+print_speed_label = Скорость печати
+target = Цель
+ambient = Окружающая
+connection = Подключение
+camera = Камера
+last_update = Последнее обновление
+camera_image_not_available = Изображение камеры недоступно
+
+# Статусы и история
+history = История
+history_interval = Интервал:
+history_5m = 5 минут
+history_15m = 15 минут
+history_30m = 30 минут
+history_1h = 1 час
+history_3h = 3 часа
+history_6h = 6 часов
+history_1d = 1 день
+history_empty = За этот период данных нет. Статусы записываются, пока программа запущена.
+history_hint = Статусы записываются, пока программа запущена. Пустые места — программа была закрыта.
+history_printing = печатает
+history_ready = свободен
+history_paused = пауза
+history_error = ошибка
+history_offline = выключен
+time_h = ч
+time_m = мин
+time_s = с
+
+# Меню программы
+menu_file = Файл
+menu_exit = Выход
+menu_open = Открыть
+menu_view = Вид
+menu_reload = Обновить
+menu_force_reload = Обновить без кэша
+menu_reset_zoom = Обычный размер
+menu_zoom_in = Увеличить
+menu_zoom_out = Уменьшить
+menu_fullscreen = Во весь экран
+menu_minimize = Свернуть
+menu_logs = Логи
+menu_settings = Настройки
+menu_printers = Управление принтерами
+menu_telegram = Связь с Телеграм
+menu_smart_plugs = Настройка умных розеток
+menu_close_to_tray = Закрытие — сворачивать в трей
+menu_help = Помощь
+menu_bambu_help = Настройка принтеров Bambu Lab
+menu_check_updates = Проверить обновления
+menu_diagnostics = Диагностика данных
+menu_dev_tools = Инструменты разработчика
+menu_about = О программе 3D Printer Control Panel
+
+# Предупреждение о горячем сопле
+power_off_hot_nozzle = 🔥 Сопло ещё {temp} °C. Дождитесь остывания до {limit} °C, чтобы не забилось сопло.
+
+# О программе
+about_title = О программе
+about_modified = Неофициальная доработанная версия (Rodov) на основе 1.6.54:
+about_original = Автор оригинальной программы — Tom Tomich (Tombraider2006):
+about_donationware = Shareware / Donationware: все функции доступны бесплатно, без ключей и ограничений
+about_support = Если программа вам полезна или Вы используете ее на коммерческой основе, поддержите её автора:
+license = Лицензия
+
+# Главное окно
+language_changed = 🌐 Язык изменён: русский
+toggle_theme = Переключить тему
+show_hide = Показать/скрыть
+refresh = Обновить
+interval_sec = {n} сек
+printer_name_example = Мой принтер
+printer_label = Принтер
+unknown_error = Неизвестная ошибка
+printer_not_found = Принтер не найден
+fill_ip_port = Заполните IP-адрес и порт
+fill_bambu_credentials = Заполните код доступа (Access Code) и серийный номер
+mqtt_connecting = Подключение по MQTT...
+save_printers_error = Ошибка сохранения принтеров:
+export_analytics_error = Ошибка экспорта аналитики:
+smart_plug_default = Розетка
+bambu_blocked_note = <strong>Важно:</strong> с января 2025 года Bambu Lab заблокировала сторонние приложения.
+read_more = Подробнее →
+test_without_auth = 🔍 Проверить без авторизации
+testing_short = ⏳ Проверка...
+scan_checked = Проверено адресов:
+login_password_required = нужны логин и пароль
+
+# Датчики температуры
+sensors_discovering = Поиск датчиков...
+sensors_failed = Не удалось найти датчики
+sensors_custom = Свои датчики температуры:
+sensors_auto = Датчики температуры определяются автоматически
+
+# Web-сервер: сообщения
+web_server_started = Web-сервер запущен на {url}
+web_server_stopped = Web-сервер остановлен
+web_server_running = Web-сервер уже запущен
+web_server_not_running = Web-сервер не запущен
+web_server_start_error = Ошибка запуска:
+web_server_stop_error = Ошибка остановки:
+web_server_status_error = Ошибка обновления состояния web-сервера:
+web_interface_opened = Открыт web-интерфейс
+web_interface_open_error = Ошибка открытия web-интерфейса:
+
+# Удаление данных аналитики
+clear_printer_confirm = Удалить все данные аналитики для принтера «{name}»?\n\nЭто действие необратимо!
+clear_printer_done = Удалено {count} событий аналитики для «{name}»
+orphaned_none = Нет данных от удалённых принтеров.\n\nВсе события принадлежат текущим принтерам.
+orphaned_found = Найдено событий: {events}. Удалённых принтеров: {printers}.
+orphaned_line = • {id}...: событий {count}
+orphaned_confirm = Удалить эти данные?
+orphaned_done = Удалено {count} событий от удалённых принтеров
+export_data = 📥 Экспорт данных
+
+# Проверка подключения Klipper
+klipper_test_ok = ✅ Подключение успешно! Принтер не требует авторизации.
+klipper_test_auth = 🔐 Принтер требует авторизацию ({status}). Введите учетные данные выше.
+klipper_test_failed = ❌ Подключение не удалось:
+klipper_test_network = ❌ Сетевая ошибка: Не удается подключиться к принтеру.\n\nВозможные причины:\n• Принтер выключен\n• Неправильный IP/порт\n• Блокировка файрволом\n• Проблемы с сетью
+klipper_test_error = ❌ Ошибка подключения:
+klipper_need_credentials = 🔐 Для проверки с авторизацией нужны данные:\n\n• Заполните поля логина и пароля выше\n• Или нажмите «Проверить подключение» для принтеров без авторизации
+
+# Розетки: отключение питания
+power_off_reason_complete = Автоматическое отключение после завершения печати
+power_off_auto = Автоотключение
+power_off_reason_error = Автоматическое отключение из-за ошибки печати
+power_off_error = Отключение при ошибке
+power_off = Отключение питания
+emergency_title = 🔥 АВАРИЙНОЕ ОТКЛЮЧЕНИЕ
+emergency_alert = 🔥 АВАРИЙНОЕ ОТКЛЮЧЕНИЕ!\n\nПринтер: {name}\nПричина: {reason}\nТемпература MCU: {temp}°C\n\nПитание было автоматически отключено для предотвращения повреждений.
+emergency_overheat = Перегрев платы управления
+emergency_telegram = 🔥🚨 *КРИТИЧЕСКОЕ СОБЫТИЕ!*\n\n⚡ *Аварийное отключение питания*\n🌡️ *Температура MCU:* {temp}°C (критично!)\n⚠️ *Причина:* {reason}\n\n🛡️ Питание было автоматически отключено для предотвращения повреждений.\n🔧 Требуется проверка оборудования!
+
+# Сообщения в Telegram
+telegram_msg_event = Событие
+telegram_msg_message = Сообщение
+telegram_msg_time = Время
+telegram_test_printer = Тестовый принтер
+telegram_test_event = Проверка уведомлений
+telegram_test_message = Тестовое сообщение от 3D Printer Control Panel
+telegram_error = Ошибка Telegram:
+telegram_send_failed = Не удалось отправить сообщение в Telegram
+
+# Отправка на печать
+mass_print_interrupt = Прервать отправку файлов?
+mass_print_format_error = Неподдерживаемый формат файла. Разрешен только: .gcode
+mass_print_uploading = Загрузка файла...
+mass_print_waiting = Ожидание...
+mass_print_sent = Файл отправлен успешно
+mass_print_partial = Отправлено: {ok} из {total}. Ошибок: {errors}
+mass_print_bad_type = Неподдерживаемый тип принтера:
+mass_print_auth = HTTP {status}: принтер требует логин и пароль
+mass_print_upload_error = Ошибка загрузки файла
+mass_print_start_error = Ошибка запуска печати
+mass_print_no_adapter = Адаптер принтера не найден
+mass_print_not_connected = Принтер не подключен
+mass_print_bambu_manual = Для Bambu Lab принтеров автоматическая загрузка файлов поддерживается только для P1S и H2D.\n\nДоступные варианты:\n1. Загрузите файл через Bambu Studio\n2. Используйте Bambu Handy приложение\n3. Загрузите файл на SD карту принтера\n\nФайл: {file}\nПринтер: {name}\n\nПосле этого вы сможете запустить печать через нашу программу.
+mass_print_file = Выбранный файл:
+mass_print_size = Размер:
+mass_print_count = Выбрано принтеров:
+mass_print_bambu_title = Принтеры Bambu Lab
+mass_print_bambu_limit = <strong>Ограничение:</strong> Автоматическая загрузка файлов пока не поддерживается.
+mass_print_bambu_works = <strong>Что работает:</strong> Запуск уже загруженных файлов.
+mass_print_bambu_how = <strong>Как использовать:</strong> Загрузите файл через Bambu Studio, затем запустите печать здесь.
+mass_print_klipper_title = Принтеры Klipper
+mass_print_klipper_full = <strong>Полная поддержка:</strong> Автоматическая загрузка файлов и запуск печати.
+mass_print_klipper_protocol = <strong>Протокол:</strong> Moonraker API (HTTP).
+mass_print_klipper_formats = <strong>Форматы:</strong> файлы .gcode.
+
+# Подключение Bambu Lab
+bambu_timeout = превышено время ожидания подключения (10 сек)
+bambu_error_prefix = Ошибка подключения к Bambu Lab ({protocol}):
+bambu_error_refused = Принтер недоступен. Проверьте IP адрес и убедитесь, что принтер включен.
+bambu_error_timeout = Превышено время ожидания. Проверьте сетевое подключение и firewall.
+bambu_error_ip = Неверный IP адрес.
+bambu_error_code = Неверный Access Code. Проверьте код в настройках принтера.
+bambu_ui_title = Интерфейс принтера Bambu Lab
+bambu_ui_loading_data = Загрузка данных принтера...
+bambu_ui_status_ready = СВОБОДЕН
+bambu_ui_status_printing = ПЕЧАТАЕТ
+bambu_ui_status_paused = ПАУЗА
+bambu_ui_status_error = ОШИБКА
+bambu_ui_status_complete = ЗАВЕРШЕНО
+bambu_ui_status_offline = ВЫКЛЮЧЕН
+bambu_ui_status_unknown = НЕИЗВЕСТНО
+bambu_ui_set = Задать
+bambu_ui_uploading = Загрузка...
+bambu_ui_ams_status = 🎨 Состояние AMS:
+bambu_ui_ams_info = блоков: {count}, активный лоток: {tray}
+bambu_ui_loading_camera = Загрузка изображения камеры...
+bambu_ui_printer_info = Сведения о принтере
+bambu_ui_led_on = Включить подсветку
+bambu_ui_led_off = Выключить подсветку
+bambu_ui_screenshot = Сохранить снимок
+bambu_ui_show_hide = Показать/скрыть
+bambu_ui_error_code = Код:
+
+# Web-интерфейс (в браузере)
+web_ui_connected = Подключено
+web_ui_connecting = Подключение...
+web_ui_printers = Принтеры
+web_ui_loading = Загрузка данных...
+web_ui_details = Детали принтера
+web_ui_toggle_theme = Переключить тему
+web_ui_list_error = Не удалось загрузить список принтеров
+web_ui_server_error = Ошибка подключения к серверу
+web_ui_data_error = Ошибка загрузки данных принтера
+web_ui_not_found = Принтеры не найдены
+web_ui_add_hint = Добавьте принтеры в настольном приложении
+web_ui_address = Адрес:
+web_ui_state = Состояние:
+web_ui_file = Файл:
+web_ui_progress = Прогресс:
+web_ui_temperatures = Температуры:
+web_ui_updated = Обновлено:
+web_ui_test = 🔗 Проверить
+web_ui_testing = ⏳ Проверка...
+web_ui_available = ✅ Доступен
+web_ui_test_error = ❌ Ошибка
+web_ui_no_connection = ❌ Нет связи
+web_ui_printing = Печатает
+web_ui_ready = Свободен
+web_ui_complete = Завершено
+web_ui_paused = На паузе
+web_ui_cancelled = Отменено
+web_ui_error = Ошибка
+web_ui_offline = Выключен
+web_ui_unknown = Неизвестно
+web_ui_seconds_ago = {n} с назад
+web_ui_minutes_ago = {n} мин назад
+web_ui_hours_ago = {n} ч назад
+web_ui_type = Тип:
+web_ui_status = Статус:
+web_ui_nozzle = Сопло:
+web_ui_bed = Стол:
+web_ui_chamber = Камера:
+web_ui_print = 📊 Печать
+web_ui_hint = 💡 <strong>Подсказка:</strong> Для полного управления используйте настольное приложение
+web_ui_api_docs = Документация API
+web_ui_docs_title = Web-сервер — Документация
+web_ui_docs_back = ← Вернуться к панели управления
+web_ui_docs_missing = Документация не найдена
+bambu_ui_nozzle_range = Температура сопла должна быть от 0 до 300 °C
+bambu_ui_bed_range = Температура стола должна быть от 0 до 120 °C
+my_printer = Мой принтер
+region_europe = Европа
+region_usa = США
+region_china = Китай
+region_india = Индия
+loading = Загрузка...
+ha_devices_not_found = Устройства Home Assistant не найдены
+unit_kwh = кВт⋅ч
+web_ui_license = Для коммерческого использования нужна лицензия автора
+menu_own_localization = Своя локализация…
+localization_title = 🌐 Своя локализация
+localization_how = Как перевести программу на свой язык, написано в начале любого файла локализации, например <code>ru.txt</code>.
+localization_folder = Папка с файлами локализации (внутри папки программы):
+localization_restart = Положите свой файл в эту папку и перезапустите программу — язык появится в меню Language. При обновлении программы ваши файлы сохраняются.
+localization_share = Готовым переводом можно поделиться: приложите файл к сообщению на GitHub, чтобы его можно было добавить в следующую версию.
+delete_all_detail = Будет удалено принтеров: {count}. Вместе с ними удалятся их аналитика и история. Отменить это нельзя.
+export_error = Ошибка экспорта
+import_result = Импортировано принтеров: {count}
+import_duplicates = Пропущено, такой адрес уже есть в списке: {count}
+import_invalid = Пропущено записей с ошибками: {count}
+import_without_password = Пароли и коды доступа в файле может прочитать только та программа, которая его создала. Введите их заново: {names}
+
+# Окно интерфейсов принтеров
+tabs_back_to_main = Вернуться на главный экран
+tabs_loading_interface = Загрузка интерфейса
+tabs_interface_loaded = Интерфейс загружен
+tabs_interface_load_failed = Не удалось загрузить интерфейс
+tabs_check_printer_connection = Проверьте подключение к принтеру
+tabs_retry_loading = Повторить загрузку
+tabs_printer = Принтер
+tabs_error = Ошибка
+tabs_connection_error = Ошибка подключения
+tabs_please_check = Пожалуйста проверьте:
+tabs_printer_powered_on = Принтер включен
+tabs_network_working = Сетевое подключение работает
+tabs_web_accessible = Веб-интерфейс доступен в браузере
+tabs_action_edit = ✏️ Изменить
+tabs_action_test = 🔄 Проверить
+tabs_action_sensors = 🌡️ Датчики
+tabs_action_remove = 🗑️ Удалить
+tabs_power = Питание
+tabs_power_on = Включить питание
+tabs_power_off = Выключить питание
+tabs_confirm_remove = Удалить принтер
+
+# Окно принтера Bambu Lab
+bambu_ui_status = Статус
+bambu_ui_printer_control = Управление принтером
+bambu_ui_pause = Пауза
+bambu_ui_resume = Продолжить
+bambu_ui_stop = Стоп
+bambu_ui_print_speed = Скорость печати
+bambu_ui_current_speed = Текущая скорость
+bambu_ui_speed_silent = Тихий
+bambu_ui_speed_normal = Обычный
+bambu_ui_speed_sport = Спорт
+bambu_ui_speed_ludicrous = Безумный
+bambu_ui_temperature_control = Управление температурой
+bambu_ui_nozzle_temperature = Температура сопла
+bambu_ui_bed_temperature = Температура стола
+bambu_ui_set_temperature = Установить температуру
+bambu_ui_fan_control = Управление вентиляторами
+bambu_ui_chamber_fan = Камера
+bambu_ui_aux_fan = Вспомогательный
+bambu_ui_cooling_fan = Охлаждение
+bambu_ui_file_upload = Загрузка файлов
+bambu_ui_select_file = Выбрать файл
+bambu_ui_upload_file = Загрузить файл
+bambu_ui_start_print = Начать печать
+bambu_ui_supported_formats = Поддерживаемые форматы
+bambu_ui_supported_formats_details = Поддерживаемые форматы: .gcode (Макс: 100МБ)
+bambu_ui_print_progress = Прогресс печати
+bambu_ui_print_details = Детали печати
+bambu_ui_temperatures = Температуры
+bambu_ui_remaining_time = Время до завершения
+bambu_ui_current_layer = Текущий слой
+bambu_ui_print_speed_label = Скорость печати
+bambu_ui_no_file = Нет файла
+bambu_ui_no_file_selected = Нет файла
+bambu_ui_target = Цель
+bambu_ui_ambient = Окружающая
+bambu_ui_ip_address = IP адрес
+bambu_ui_serial_number = Серийный номер
+bambu_ui_connection = Подключение
+bambu_ui_camera = Камера
+bambu_ui_last_update = Последнее обновление
+bambu_ui_live_camera = Живая камера
+bambu_ui_camera_image_not_available = Изображение камеры недоступно
+bambu_ui_nozzle = Сопло
+bambu_ui_bed = Стол
+bambu_ui_chamber = Камера
+bambu_ui_unknown = Неизвестно
+bambu_ui_not_available = Недоступно
+bambu_ui_available = Доступно
+bambu_ui_offline = ОФЛАЙН
+bambu_ui_connection_error = Ошибка подключения
+bambu_ui_connection_error_desc = Не удается подключиться к принтеру. Проверьте:
+bambu_ui_check_ip = IP адрес принтера правильный
+bambu_ui_check_network = Компьютер и принтер в одной сети
+bambu_ui_check_lan_mode = Принтер в режиме "Только LAN"
+bambu_ui_real_time_data_info = 💡 Этот интерфейс отображает данные в реальном времени с вашего принтера Bambu Lab через MQTT
+
+# Подсказка значка у часов
+tray_error = ошибка
+tray_paused = пауза
+tray_complete = готово, 100%
+tray_printing = печать
+tray_ready = свободен
+tray_offline = не в сети
+tray_empty = Нет принтеров
+tray_left = ост.
+tray_h = ч
+tray_m = мин
+tray_update = ⬆ Есть обновления
+
+# Справка: Telegram
+help_telegram_01 = 🤖 Помощь по настройке Telegram бота
+help_telegram_02 = 📋 Шаг 1: Создание бота в Telegram
+help_telegram_03 = <strong>1.</strong> Откройте Telegram и найдите <strong>@BotFather</strong>
+help_telegram_04 = <strong>2.</strong> Отправьте команду: <code>/newbot</code>
+help_telegram_05 = <strong>3.</strong> Следуйте инструкциям чтобы выбрать имя и username для вашего бота
+help_telegram_06 = <strong>4.</strong> После создания вы получите <strong>Токен бота</strong> - сохраните его!
+help_telegram_07 = <strong>💡 Пример токена:</strong> <code>1234567890:ABCdefGHIjklMNopQRstUVwxyz</code>
+help_telegram_08 = 🆔 Шаг 2: Получение вашего Chat ID
+help_telegram_09 = <strong>Для личного чата:</strong>
+help_telegram_10 = <strong>1.</strong> Найдите бота <strong>@userinfobot</strong> в Telegram
+help_telegram_11 = <strong>2.</strong> Отправьте ему команду <code>/start</code>
+help_telegram_12 = <strong>3.</strong> Он покажет ваш Chat ID - скопируйте его
+help_telegram_13 = <strong>Для группы или канала:</strong>
+help_telegram_14 = <strong>1.</strong> Добавьте вашего бота в группу/канал как администратора
+help_telegram_15 = <strong>2.</strong> Для канала: дайте боту права на публикацию сообщений
+help_telegram_16 = <strong>3.</strong> Отправьте любое сообщение в группу/канал
+help_telegram_17 = <strong>4.</strong> Откройте этот URL в браузере (замените YOUR_BOT_TOKEN):
+help_telegram_18 = <code>https://api.telegram.org/botYOUR_BOT_TOKEN/getUpdates</code>
+help_telegram_19 = <strong>5.</strong> Найдите объект "chat" и скопируйте значение "id" (будет отрицательным числом)
+help_telegram_20 = <strong>💡 Примеры Chat ID:</strong><br>Личный чат: <code>123456789</code><br>Группа/Канал: <code>-1001234567890</code>
+help_telegram_21 = 📢 Как добавить бота в канал
+help_telegram_22 = <strong>1.</strong> Откройте ваш канал в Telegram
+help_telegram_23 = <strong>2.</strong> Нажмите на название канала → <strong>Администраторы</strong>
+help_telegram_24 = <strong>3.</strong> Нажмите <strong>Добавить администратора</strong>
+help_telegram_25 = <strong>4.</strong> Найдите вашего бота по имени и выберите его
+help_telegram_26 = <strong>5.</strong> Включите права: <strong>Публикация сообщений</strong>
+help_telegram_27 = <strong>6.</strong> Нажмите <strong>Сохранить</strong>
+help_telegram_28 = <strong>⚠️ Важно:</strong> Без права "Публикация сообщений" бот не сможет отправлять уведомления в канал!
+help_telegram_29 = ⚙️ Шаг 3: Настройка в программе
+help_telegram_30 = <strong>1.</strong> Откройте настройки Telegram в программе
+help_telegram_31 = <strong>2.</strong> Вставьте ваш <strong>Токен бота</strong> в соответствующее поле
+help_telegram_32 = <strong>3.</strong> Вставьте ваш <strong>Chat ID</strong> в соответствующее поле
+help_telegram_33 = <strong>4.</strong> Нажмите "Test Connection" для проверки подключения
+help_telegram_34 = <strong>5.</strong> Нажмите "Save" для сохранения настроек
+help_telegram_35 = ⚠️ Важные замечания
+help_telegram_36 = Никогда не делитесь токеном бота с другими людьми
+help_telegram_37 = Chat ID может быть отрицательным для групп и каналов
+help_telegram_38 = Для каналов добавьте бота как администратора
+help_telegram_39 = Убедитесь что бот может отправлять сообщения
+
+# Справка: Bambu Lab
+help_bambu_01 = 🎋 Настройка принтеров Bambu Lab
+help_bambu_02 = 📋 Шаг 1: Подготовка принтера
+help_bambu_03 = <strong>1.</strong> Включите принтер Bambu Lab
+help_bambu_04 = <strong>2.</strong> Убедитесь что принтер подключен к Wi-Fi
+help_bambu_05 = <strong>3.</strong> На экране принтера найдите IP адрес
+help_bambu_06 = <strong>4.</strong> Запомните или запишите IP адрес
+help_bambu_07 = 🔐 Шаг 2: Получение Access Code
+help_bambu_08 = <strong>1.</strong> Откройте мобильное приложение <strong>Bambu Handy</strong>
+help_bambu_09 = <strong>2.</strong> Подключитесь к принтеру (если еще не подключены)
+help_bambu_10 = <strong>3.</strong> Перейдите в настройки принтера
+help_bambu_11 = <strong>4.</strong> Найдите раздел <strong>"LAN Mode"</strong> или <strong>"Access Code"</strong>
+help_bambu_12 = <strong>5.</strong> Скопируйте код доступа
+help_bambu_13 = 🆔 Шаг 3: Получение Serial Number
+help_bambu_14 = <strong>1.</strong> В приложении Bambu Handy перейдите в настройки принтера
+help_bambu_15 = <strong>2.</strong> Найдите раздел <strong>"Device Info"</strong> или <strong>"Информация об устройстве"</strong>
+help_bambu_16 = <strong>3.</strong> Скопируйте Serial Number (обычно начинается с букв, например: 01S00A1234567890)
+help_bambu_17 = <strong>💡 Пример Serial Number:</strong> <code>01S00A1234567890</code>
+help_bambu_18 = ⚙️ Шаг 4: Настройка в программе
+help_bambu_19 = <strong>1.</strong> Откройте меню «Настройки» → «Управление принтерами» и нажмите «Добавить вручную»
+help_bambu_20 = <strong>2.</strong> Выберите тип "Bambu Lab"
+help_bambu_21 = <strong>3.</strong> Введите IP адрес принтера
+help_bambu_22 = <strong>4.</strong> Введите Access Code
+help_bambu_23 = <strong>5.</strong> Введите Serial Number
+help_bambu_24 = <strong>6.</strong> Нажмите "Test Connection" для проверки
+help_bambu_25 = <strong>7.</strong> Нажмите "Save" для сохранения
+help_bambu_26 = ⚠️ Важные замечания
+help_bambu_27 = Принтер должен быть в одной сети с компьютером
+help_bambu_28 = Access Code может изменяться при перезагрузке принтера
+help_bambu_29 = Serial Number остается постоянным
+help_bambu_30 = Убедитесь что принтер включен и подключен к Wi-Fi
+help_bambu_31 = Для старых прошивок (1.08.x) используется обычный MQTT
+help_bambu_32 = Для новых прошивок (1.09+) используется MQTTS (зашифрованный)
+help_bambu_33 = ✅ Режим "LAN Only"
+help_bambu_34 = Если у вас проблемы с подключением, попробуйте включить режим "LAN Only" в настройках принтера:
+help_bambu_35 = Откройте Bambu Handy
+help_bambu_36 = Перейдите в настройки принтера
+help_bambu_37 = Найдите "LAN Only Mode"
+help_bambu_38 = Включите этот режим
+help_bambu_39 = Перезагрузите принтер
+
+# Справка: управление принтерами
+help_printers_01 = 🔧 Управление принтерами
+help_printers_02 = ➕ Ручное добавление
+help_printers_03 = Используйте, если вы знаете IP адрес принтера. Подходит для добавления одного или нескольких принтеров.
+help_printers_04 = Укажите имя принтера
+help_printers_05 = Введите IP адрес (например: 192.168.1.100)
+help_printers_06 = Выберите тип: Klipper или Bambu Lab
+help_printers_07 = Для Bambu Lab: введите access code и serial number
+help_printers_08 = 🔍 Сканирование сети
+help_printers_09 = Автоматически находит все Klipper принтеры в вашей сети. Процесс занимает 1-2 минуты.
+help_printers_10 = Сканирует диапазон IP адресов в вашей подсети
+help_printers_11 = Проверяет порт 7125 (стандартный для Moonraker/Klipper)
+help_printers_12 = Показывает найденные принтеры с возможностью выбора
+help_printers_13 = Можно добавить все сразу или выбрать нужные
+help_printers_14 = ⚠️ <strong>Примечание:</strong> Bambu Lab принтеры не обнаруживаются сканированием и должны добавляться вручную.
+help_printers_15 = 📥 Импорт из файла
+help_printers_16 = Восстановление списка принтеров из ранее созданной резервной копии (JSON файл).
+help_printers_17 = Загружает список принтеров из файла
+help_printers_18 = Объединяет с существующими принтерами (без дублирования)
+help_printers_19 = Полезно при переносе настроек на новый компьютер
+help_printers_20 = Сохраняет все настройки: IP, порты, типы, access codes
+help_printers_21 = 📤 Экспорт в файл
+help_printers_22 = Создание резервной копии списка всех принтеров для сохранения или переноса.
+help_printers_23 = Сохраняет все добавленные принтеры в JSON файл
+help_printers_24 = Включает все настройки и параметры
+help_printers_25 = Рекомендуется создавать перед переустановкой ОС
+help_printers_26 = Можно использовать для резервного копирования
+help_printers_27 = 🔍 Проблемы с подключением?
+help_printers_28 = Убедитесь, что принтер и компьютер в одной сети
+help_printers_29 = Проверьте IP адрес принтера в его настройках (экран или веб-интерфейс)
+help_printers_30 = Для Klipper: проверьте доступность Moonraker (порт 7125)
+help_printers_31 = Для Bambu Lab: включите режим разработчика и получите access code
+help_printers_32 = Проверьте, что порты не заблокированы файрволом
+help_printers_33 = 🎋 Подробная инструкция по Bambu Lab
+
+# Справка: аналитика
+help_analytics_01 = 📊 Общее описание
+help_analytics_02 = Раздел "Аналитика" позволяет отслеживать эффективность работы ваших 3D-принтеров, анализировать время печати, простоя и энергопотребление.
+help_analytics_03 = 📈 Показатели эффективности (KPI)
+help_analytics_04 = <strong>Общее время печати</strong> — суммарное время активной печати за выбранный период
+help_analytics_05 = <strong>Общее время простоя</strong> — время, когда принтер был готов, но не печатал
+help_analytics_06 = <strong>Эффективность</strong> — процент времени печати от общего доступного времени принтера
+help_analytics_07 = <strong>Стоимость энергии</strong> — рассчитанная стоимость потребленной электроэнергии
+help_analytics_08 = ⚡ Вкладка "Энергопотребление"
+help_analytics_09 = Отображает детальную информацию об энергопотреблении:
+help_analytics_10 = Общее потребление электроэнергии в кВт⋅ч
+help_analytics_11 = Стоимость потребленной энергии
+help_analytics_12 = Среднее дневное потребление
+help_analytics_13 = <em>Примечание: для точных расчетов необходимо указать мощность принтера в настройках.</em>
+help_analytics_14 = 📉 Вкладка "Неэффективность"
+help_analytics_15 = Показывает периоды, когда принтер работал неэффективно:
+help_analytics_16 = Длительные паузы во время печати (> 7 минут)
+help_analytics_17 = Длительные перерывы между печатями (> 10 минут)
+help_analytics_18 = Вы можете указать причину неэффективности для каждого периода, чтобы вести учет.
+help_analytics_19 = ⚙️ Вкладка "Настройки"
+help_analytics_20 = Настройки для расчета аналитики:
+help_analytics_21 = <strong>Стоимость за 1 кВт⋅ч</strong> — установите ваш тариф на электроэнергию
+help_analytics_22 = <strong>Мощность принтера</strong> — номинальная мощность при печати и в режиме простоя
+help_analytics_23 = <strong>Очистка данных</strong> — удаление всех накопленных данных аналитики
+help_analytics_24 = 🔍 Фильтры
+help_analytics_25 = <strong>Период</strong> — выберите временной интервал для анализа (день, неделя, месяц или произвольный)
+help_analytics_26 = <strong>Принтер</strong> — фильтруйте данные по конкретному принтеру или просматривайте статистику по всем
+help_analytics_27 = 💾 Экспорт данных
+help_analytics_28 = Используйте кнопку "Экспорт CSV" для сохранения детальной статистики в формате CSV для дальнейшего анализа в Excel или других программах.
+help_analytics_29 = ⚡ Как рассчитать мощность 3D принтера
+help_analytics_30 = Для точного расчёта энергопотребления необходимо знать мощность вашего принтера:
+help_analytics_31 = 📋 Способ 1: Спецификация производителя
+help_analytics_32 = Проверьте техническую документацию принтера
+help_analytics_33 = Посмотрите на наклейку на блоке питания (Voltage × Amperage = Watts)
+help_analytics_34 = Пример: 24V × 15A = 360W (номинальная мощность)
+help_analytics_35 = 📊 Способ 2: Измерение ваттметром
+help_analytics_36 = <strong>Рекомендуется!</strong> Используйте бытовой ваттметр (умную розетку с измерением мощности)
+help_analytics_37 = Подключите принтер через ваттметр
+help_analytics_38 = Измерьте реальное потребление во время печати (обычно 50-70% от номинала)
+help_analytics_39 = Измерьте потребление в режиме ожидания (обычно 5-15W)
+help_analytics_40 = 🔢 Способ 3: Расчёт по компонентам
+help_analytics_41 = Суммируйте мощность основных компонентов:
+help_analytics_42 = <strong>Нагревательный стол:</strong> обычно 150-300W (зависит от размера)
+help_analytics_43 = <strong>Хотенд:</strong> обычно 40-60W
+help_analytics_44 = <strong>Шаговые моторы:</strong> 4-6 моторов × 10-20W = 40-120W
+help_analytics_45 = <strong>Электроника:</strong> платы, дисплей ≈ 10-20W
+help_analytics_46 = <strong>Вентиляторы:</strong> 2-5W каждый
+help_analytics_47 = <strong>Освещение/камера:</strong> 5-10W (если есть)
+help_analytics_48 = <em>Пример расчёта: 200W (стол) + 50W (хотенд) + 80W (моторы) + 15W (электроника) + 10W (вентиляторы) = 355W</em>
+help_analytics_49 = 💡 Типичные значения для разных принтеров
+help_analytics_50 = <strong>Малые принтеры</strong> (Ender 3, Prusa Mini): 120-200W печать, 5-10W простой
+help_analytics_51 = <strong>Средние принтеры</strong> (Prusa i3, Ender 5): 200-350W печать, 8-15W простой
+help_analytics_52 = <strong>Большие принтеры</strong> (CR-10, Voron): 350-600W печать, 10-20W простой
+help_analytics_53 = <strong>Bambu Lab</strong> (X1, P1): 250-400W печать, 10-15W простой
+help_analytics_54 = ⚙️ Где вносить данные
+help_analytics_55 = Перейдите в <strong>Аналитика → Настройки</strong> и укажите:
+help_analytics_56 = <strong>Номинальная мощность (печать, Вт)</strong> — средняя мощность во время активной печати
+help_analytics_57 = <strong>Мощность простоя (Вт)</strong> — мощность когда принтер включен, но не печатает
+help_analytics_58 = <em>💡 Совет: Лучше указать реальные измеренные значения для более точного расчёта стоимости энергии!</em>
+
+# Справка: web-сервер и розетки
+help_webserver_title = 🌐 Web-сервер: как пользоваться
+help_webserver_1 = Что это даёт
+help_webserver_1_1 = Состояние принтеров можно смотреть в браузере телефона, планшета или другого компьютера. На них ничего устанавливать не нужно.
+help_webserver_1_2 = Компьютер с программой должен быть включён, а программа — запущена (можно свёрнутой).
+help_webserver_2 = Как включить
+help_webserver_2_1 = Нажмите «Web-сервер» на главном экране. Порт <code>8000</code> обычно менять не нужно.
+help_webserver_2_2 = Нажмите «Запустить». В этом же окне появится адрес, например <code>http://192.168.1.100:8000</code>.
+help_webserver_2_3 = Откройте этот адрес в браузере устройства, подключённого к той же сети.
+help_webserver_2_4 = При следующем запуске программы сервер включится сам. Чтобы этого не было, нажмите «Остановить».
+help_webserver_3 = Если страница не открывается
+help_webserver_3_1 = Проверьте, что устройство в той же сети: гостевой Wi-Fi часто отделён от основного.
+help_webserver_3_2 = Разрешите программе доступ в брандмауэре Windows для частных сетей.
+help_webserver_3_3 = Если сервер не запускается, порт может быть занят другой программой. Укажите другой, например <code>8080</code>.
+help_webserver_4 = Безопасность
+help_webserver_4_1 = Пароля у страницы нет: её увидит любой, кто подключён к вашей сети. Не открывайте этот порт в интернет на роутере.
+help_tuya_title = ☁️ Розетки Tuya / Smart Life
+help_tuya_1 = Подготовка
+help_tuya_1_1 = Добавьте розетку в приложение <strong>Smart Life</strong> или <strong>Tuya Smart</strong> на телефоне и проверьте, что она включается и выключается.
+help_tuya_1_2 = Дайте розетке понятное имя, например «Принтер Qidi».
+help_tuya_2 = Проект на сайте Tuya
+help_tuya_2_1 = Зарегистрируйтесь на <code>iot.tuya.com</code> и войдите.
+help_tuya_2_2 = Откройте <strong>Cloud → Development</strong> и нажмите <strong>Create Cloud Project</strong>. Тип — <strong>Smart Home</strong>, Data Center — тот, к которому относится ваша страна в Smart Life.
+help_tuya_2_3 = Скопируйте <strong>Access ID</strong> и <strong>Access Secret</strong> со страницы проекта. Никому их не передавайте.
+help_tuya_2_4 = На вкладке <strong>Service API</strong> проверьте, что подключены API для умного дома. Бесплатный доступ бывает ограничен по времени: если розетки перестали отвечать, продлите его там же.
+help_tuya_2_5 = На вкладке <strong>Devices</strong> привяжите аккаунт приложения (<strong>Link App Account</strong>). После этого розетка появится в списке устройств проекта.
+help_tuya_3 = Настройка в программе
+help_tuya_3_1 = В меню «Настройки» → «Настройка умных розеток» выберите Tuya Cloud API и тот же регион, что в проекте.
+help_tuya_3_2 = Введите Access ID и Access Secret, нажмите «Проверить соединение», затем «Сохранить».
+help_tuya_4 = Если не работает
+help_tuya_4_1 = Ошибка соединения: проверьте регион, Access ID, Access Secret и интернет. Tuya работает через облако.
+help_tuya_4_2 = Список розеток пуст: проверьте, что аккаунт приложения привязан к проекту, а розетка в сети.
+help_homeassistant_title = 🏠 Розетки через Home Assistant
+help_homeassistant_1 = Подготовка
+help_homeassistant_1_1 = Нужен работающий сервер Home Assistant в вашей сети. Как установить: <code>home-assistant.io/installation</code>.
+help_homeassistant_1_2 = Добавьте розетку в Home Assistant и проверьте, что она там включается и выключается. Программа видит устройства, имя которых начинается с <code>switch.</code>
+help_homeassistant_2 = Токен доступа
+help_homeassistant_2_1 = В Home Assistant нажмите на своё имя слева внизу и откройте вкладку <strong>Безопасность</strong> (Security).
+help_homeassistant_2_2 = В самом низу, в разделе долгосрочных токенов (Long-lived access tokens), создайте токен и сразу скопируйте его: второй раз его не покажут.
+help_homeassistant_3 = Настройка в программе
+help_homeassistant_3_1 = В меню «Настройки» → «Настройка умных розеток» выберите Home Assistant.
+help_homeassistant_3_2 = Введите адрес, например <code>http://homeassistant.local:8123</code>, и токен. Нажмите «Проверить соединение», затем «Сохранить».
+help_homeassistant_4 = Если не работает
+help_homeassistant_4_1 = Адрес не открывается: вместо <code>homeassistant.local</code> укажите IP сервера, например <code>http://192.168.1.50:8123</code>.
+help_homeassistant_4_2 = Ошибка доступа: создайте новый токен и вставьте его целиком.
+help_plugs_link = Привязка к принтеру
+help_plugs_link_1 = Щёлкните по карточке принтера, нажмите «Изменить» и в разделе «Умная розетка» выберите тип подключения и свою розетку.
+help_plugs_link_2 = Там же включается автоотключение: после печати с задержкой, при ошибке и при перегреве платы. После отключения питания вентиляторы не работают, поэтому задержку делайте такой, чтобы принтер успел остыть.

@@ -1,10 +1,21 @@
 # Dependencies
 node_modules/
 
+# Yarn
+.yarn/cache
+.yarn/install-state.gz
+.pnp.*
+
+# npm (legacy)
+package-lock.json
+
 # Build outputs
 dist/
 dist-electron/
 temp_artifacts/
+linux-build/
+mac-build/
+windows-build/
 
 # OS files
 .DS_Store
@@ -21,5 +32,14 @@ Thumbs.db
 npm-debug.log*
 
 # Private server files
-server-telemetry/
+server-backup/3dpc-telemetry-clean/node_modules/
+server-backup/wordpress-clean/wp-content/uploads/
 PRIVATE_NOTES.md
+
+# Server backup files
+server-backup/3dpc-telemetry-clean/node_modules/
+server-backup/wordpress-clean/wp-content/uploads/
+server-backup/**/*.tar.gz
+*.backup
+*.backup.*
+*.db

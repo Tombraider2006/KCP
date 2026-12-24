@@ -1,0 +1,710 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' 'unsafe-inline' data: https: http:; script-src 'self' 'unsafe-inline' 'unsafe-eval';"
+    />
+    <title id="windowTitle">3D Printer Interfaces</title>
+    <link rel="stylesheet" href="styles.css" />
+    <style>
+      /* ===== СПЕЦИФИЧНЫЕ СТИЛИ ДЛЯ ОКНА ВКЛАДОК ===== */
+      body {
+        padding: 0;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        background: linear-gradient(135deg, #0a1628 0%, #1a2942 50%, #0d1b2a 100%);
+      }
+
+      body::before {
+        content: '';
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background-image:
+          radial-gradient(circle at 20% 50%, rgba(0, 255, 255, 0.03) 0%, transparent 50%),
+          radial-gradient(circle at 80% 80%, rgba(0, 150, 255, 0.03) 0%, transparent 50%);
+        pointer-events: none;
+        z-index: 0;
+      }
+
+      /* КНОПКА ВОЗВРАТА */
+      .back-to-main {
+        background: linear-gradient(135deg, rgba(40, 167, 69, 0.3), rgba(40, 167, 69, 0.2));
+        color: #5dff8f;
+        border: none;
+        border-bottom: 2px solid rgba(40, 167, 69, 0.5);
+        padding: 15px 20px;
+        font-size: 16px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        text-align: center;
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        text-shadow: 0 0 10px rgba(93, 255, 143, 0.5);
+        position: relative;
+        z-index: 2;
+        box-shadow: 0 2px 15px rgba(40, 167, 69, 0.3);
+      }
+
+      .back-to-main:hover {
+        background: linear-gradient(135deg, rgba(40, 167, 69, 0.4), rgba(40, 167, 69, 0.3));
+        transform: translateY(-1px);
+        box-shadow: 0 4px 20px rgba(40, 167, 69, 0.5);
+        border-bottom-color: rgba(40, 167, 69, 0.7);
+      }
+
+      .back-to-main:active {
+        transform: translateY(0);
+        box-shadow: 0 2px 10px rgba(40, 167, 69, 0.4);
+      }
+
+      .back-icon {
+        font-size: 20px;
+        text-shadow: 0 0 15px rgba(93, 255, 143, 0.8);
+      }
+
+      /* КОНТЕЙНЕР ВКЛАДОК */
+      .tabs-container {
+        display: flex;
+        min-width: 0;
+      }
+
+      .tab-actions {
+        display: flex;
+        flex-shrink: 0;
+        align-items: center;
+        gap: 6px;
+        margin-left: auto;
+        padding: 0 10px;
+      }
+
+      .tab-actions .btn {
+        flex: none;
+        width: auto;
+        min-height: 32px !important;
+        height: 32px !important;
+        padding: 0 12px !important;
+      }
+
+      .tabs-bar {
+        display: flex;
+        background: rgba(13, 27, 42, 0.8);
+        border-bottom: 2px solid rgba(0, 255, 255, 0.3);
+        min-height: 45px;
+        position: relative;
+        z-index: 2;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+      }
+
+      /* ВКЛАДКА: одна в окне, это просто подпись с именем принтера */
+      .tab {
+        padding: 12px 15px;
+        background: rgba(0, 212, 255, 0.15);
+        color: #00d4ff;
+        text-shadow: 0 0 10px rgba(0, 212, 255, 0.5);
+        border: none;
+        border-right: 1px solid rgba(0, 212, 255, 0.4);
+        pointer-events: none;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+        font-weight: 500;
+        position: relative;
+      }
+
+      .tab::before {
+        content: '';
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        width: 100%;
+        height: 2px;
+        background: linear-gradient(90deg, #00d4ff, #4dabf7);
+        box-shadow: 0 0 10px rgba(0, 212, 255, 0.8);
+      }
+
+      .tab-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 14px;
+      }
+
+      /* КОНТЕНТ ВКЛАДОК */
+      .tab-content {
+        flex: 1;
+        position: relative;
+        overflow: hidden;
+        z-index: 1;
+      }
+
+      .printer-iframe {
+        width: 100%;
+        height: 100%;
+        border: none;
+        background: #000;
+      }
+
+      .iframe-container {
+        width: 100%;
+        height: 100%;
+        position: relative;
+      }
+
+      /* ИНДИКАТОР ЗАГРУЗКИ */
+      .loading-indicator {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: linear-gradient(135deg, rgba(10, 22, 40, 0.98), rgba(13, 27, 42, 0.98));
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: 20px;
+        z-index: 10;
+        color: #00d4ff;
+      }
+
+      .loading-spinner {
+        width: 50px;
+        height: 50px;
+        border: 4px solid rgba(0, 212, 255, 0.2);
+        border-top: 4px solid #00d4ff;
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+        box-shadow: 0 0 20px rgba(0, 212, 255, 0.5);
+      }
+
+      @keyframes spin {
+        0% {
+          transform: rotate(0deg);
+        }
+        100% {
+          transform: rotate(360deg);
+        }
+      }
+
+      .loading-indicator p {
+        font-size: 16px;
+        text-shadow: 0 0 10px rgba(0, 212, 255, 0.5);
+      }
+
+      /* СООБЩЕНИЕ ОБ ОШИБКЕ */
+      .error-message {
+        color: #ff6b6b;
+        padding: 25px;
+        text-align: center;
+        background: rgba(220, 53, 69, 0.15);
+        border: 2px solid rgba(220, 53, 69, 0.4);
+        border-radius: 12px;
+        margin: 20px;
+        max-width: 600px;
+        box-shadow: 0 4px 20px rgba(220, 53, 69, 0.3);
+      }
+
+      .error-message h3 {
+        margin-bottom: 15px;
+        color: #ff6b6b;
+        font-size: 20px;
+        text-shadow: 0 0 10px rgba(220, 53, 69, 0.5);
+      }
+
+      .error-message p {
+        color: #b8d4e8;
+        margin: 8px 0;
+        font-size: 14px;
+      }
+
+      .error-message ul {
+        text-align: left;
+        margin: 15px auto;
+        padding-left: 20px;
+        max-width: 400px;
+        color: #7ea8c8;
+      }
+
+      .error-message li {
+        margin: 8px 0;
+      }
+
+      .retry-btn {
+        background: rgba(0, 123, 255, 0.3);
+        color: #4dabf7;
+        border: 1px solid rgba(0, 123, 255, 0.5);
+        padding: 10px 20px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 14px;
+        font-weight: 600;
+        margin-top: 15px;
+        transition: all 0.3s ease;
+        box-shadow: 0 2px 10px rgba(0, 123, 255, 0.3);
+      }
+
+      .retry-btn:hover {
+        background: rgba(0, 123, 255, 0.4);
+        border-color: rgba(0, 123, 255, 0.7);
+        transform: translateY(-2px);
+        box-shadow: 0 4px 15px rgba(0, 123, 255, 0.5);
+      }
+
+      /* СКРОЛЛБАР ДЛЯ ВКЛАДОК */
+    </style>
+  </head>
+  <body>
+    <!-- КНОПКА ВОЗВРАТА -->
+    <button class="back-to-main" onclick="goBackToMain()">
+      <span class="back-icon">←</span>
+      <span id="backButtonText">Вернуться на главный экран</span>
+    </button>
+
+    <div class="tabs-bar">
+      <div class="tabs-container" id="tabsContainer"></div>
+      <div class="tab-actions" id="tabActions"></div>
+    </div>
+    <div class="tab-content" id="tabContent">
+    </div>
+
+    <script>
+      const { ipcRenderer } = require('electron');
+
+      // Строки выбранного языка из файлов languages/*.txt; у этого окна ключи с tabs_
+      let localization = ipcRenderer.sendSync('get-localization');
+
+      function t(key) {
+        return localization.strings[`tabs_${key}`] ?? key;
+      }
+
+      function updateInterfaceLanguage() {
+        document.documentElement.lang = localization.language;
+        document.getElementById('backButtonText').textContent = t('back_to_main');
+        window.tabsManager?.renderActions();
+      }
+
+      ipcRenderer.on('language-changed', () => {
+        localization = ipcRenderer.sendSync('get-localization');
+        updateInterfaceLanguage();
+        window.tabsManager?.tabs.forEach((tab) => sendTranslations(tab));
+      });
+
+      /** Страница принтера Bambu Lab — наша, ей нужен тот же язык */
+      function sendTranslations({ isBambu, iframe }) {
+        if (!isBambu) return;
+        iframe.contentWindow.postMessage(
+          {
+            type: 'set-translations',
+            translations: localization.strings,
+            language: localization.language,
+          },
+          '*',
+        );
+      }
+
+      // ФУНКЦИЯ ДЛЯ ВОЗВРАТА НА ГЛАВНЫЙ ЭКРАН
+      function goBackToMain() {
+        // Returning to main window
+        ipcRenderer.send('focus-main-window');
+      }
+
+      class PrinterTabsManager {
+        constructor() {
+          this.tabs = new Map();
+          this.activeTabId = null;
+          this.init();
+        }
+
+        init() {
+          // PrinterTabsManager initialized
+          this.setupIPC();
+          this.setupPostMessageProxy();
+          // ОБНОВЛЯЕМ ИНТЕРФЕЙС ПРИ ИНИЦИАЛИЗАЦИИ
+          updateInterfaceLanguage();
+        }
+
+        setupIPC() {
+          ipcRenderer.on('add-printer-tab', (event, printerData) => {
+            // Received add-printer-tab event
+            this.addTab(printerData);
+          });
+
+          ipcRenderer.on('update-printer-tab', (event, printer) => this.updateTab(printer));
+          ipcRenderer.on('printer-interface-failed', (event, printerId, reason) =>
+            this.showLoadError(printerId, reason),
+          );
+          // Розетку могли переключить и без программы
+          setInterval(() => {
+            const tab = this.tabs.get(this.activeTabId);
+            if (tab?.printer.hasPlug) {
+              ipcRenderer.send('printer-tab-action', this.activeTabId, 'power-status');
+            }
+          }, 30000);
+          ipcRenderer.on('printer-power-state', (event, printerId, isOn) => {
+            const tab = this.tabs.get(printerId);
+            if (!tab || tab.powerOn === isOn) return;
+            tab.powerOn = isOn;
+            this.renderActions();
+          });
+
+          // Обработчик данных Bambu Lab
+          ipcRenderer.on('bambu-data-update', (event, printerId, data) => {
+            // Received bambu-data-update
+            this.sendDataToBambuInterface(printerId, data);
+          });
+
+          // Обработчик обновлений камеры Bambu Lab
+          ipcRenderer.on('bambu-camera-update', (event, printerId, imageDataUrl) => {
+            // Received camera update
+            this.sendCameraToBambuInterface(printerId, imageDataUrl);
+          });
+        }
+
+        printerUrl(printer) {
+          return printer.type === 'bambu'
+            ? 'bambu-printer-interface.html'
+            : `http://${printer.ip}:${printer.webPort}`;
+        }
+
+        /** Кнопки для принтера, вкладка которого открыта */
+        renderActions() {
+          const container = document.getElementById('tabActions');
+          container.replaceChildren();
+          const tab = this.tabs.get(this.activeTabId);
+          if (!tab) return;
+
+          const addButton = (action, className, text) => {
+            const button = document.createElement('button');
+            button.className = `btn ${className}`;
+            button.dataset.action = action;
+            button.textContent = text;
+            button.addEventListener('click', () => this.runAction(action));
+            container.appendChild(button);
+            return button;
+          };
+
+          if (tab.printer.hasPlug) {
+            // Пока розетка не ответила, состояние неизвестно
+            if (tab.powerOn === undefined) addButton('power', 'btn-secondary', `🔌 ${t('power')}`);
+            else if (tab.powerOn) addButton('power', 'btn-danger', `🔌 ${t('power_off')}`);
+            else addButton('power', 'btn-success', `🔌 ${t('power_on')}`);
+          }
+          addButton('edit', 'btn-secondary', t('action_edit'));
+          addButton('test', 'btn-warning', t('action_test'));
+          if (!tab.isBambu) addButton('sensors', 'btn-info', t('action_sensors'));
+          addButton('remove', 'btn-danger', t('action_remove'));
+        }
+
+        runAction(action) {
+          const { id, name, ip } = this.tabs.get(this.activeTabId).printer;
+          if (action === 'remove' && !confirm(`${t('confirm_remove')} ${name} (${ip})?`)) return;
+          ipcRenderer.send('printer-tab-action', id, action);
+        }
+
+        /** Принтер изменили в настройках */
+        updateTab(printer) {
+          const tab = this.tabs.get(printer.id);
+          if (!tab) return;
+          const url = this.printerUrl(printer);
+          const needsReload =
+            url !== tab.url ||
+            printer.authUsername !== tab.printer.authUsername ||
+            printer.authPassword !== tab.printer.authPassword;
+
+          tab.printer = printer;
+          tab.url = url;
+          tab.element.querySelector('.tab-name').textContent =
+            `${tab.isBambu ? '🎋' : '🖨️'} ${printer.name}`;
+          document.title = printer.name;
+          this.renderActions();
+          if (needsReload && !tab.isBambu) this.retryLoad(printer.id);
+        }
+
+        showLoadError(tabId, reason) {
+          const tab = this.tabs.get(tabId);
+          if (!tab) return;
+          tab.failed = true;
+
+          const box = document.createElement('div');
+          box.className = 'error-message';
+          const add = (tag, text, parent = box) => {
+            const element = document.createElement(tag);
+            element.textContent = text;
+            parent.appendChild(element);
+            return element;
+          };
+          add('h3', `❌ ${t('interface_load_failed')}`);
+          add('p', `${t('printer')}: ${tab.printer.name}`);
+          add('p', `URL: ${tab.url}`);
+          add('p', `${t('error')}: ${reason}`);
+          add('p', t('please_check'));
+          const list = add('ul', '');
+          for (const key of ['printer_powered_on', 'network_working', 'web_accessible']) {
+            add('li', t(key), list);
+          }
+          const retry = add('button', `🔄 ${t('retry_loading')}`);
+          retry.className = 'retry-btn';
+          retry.addEventListener('click', () => this.retryLoad(tabId));
+
+          const indicator = tab.container.querySelector('.loading-indicator');
+          indicator.replaceChildren(box);
+          indicator.style.display = 'flex';
+        }
+
+        setupPostMessageProxy() {
+          // Обработчик postMessage от iframe Bambu Lab
+          window.addEventListener('message', (event) => {
+            // Received postMessage from iframe
+
+            if (event.data.type === 'request-bambu-data') {
+              const printerId = event.data.printerId;
+              // Proxying data request to main process
+
+              // Проксируем запрос в main процесс через IPC
+              ipcRenderer.send('request-bambu-data', printerId);
+            } else if (event.data.type === 'start-camera') {
+              const printerId = event.data.printerId;
+              // Proxying camera start request
+
+              // Проксируем запрос камеры в main процесс через IPC
+              ipcRenderer.send('start-camera-updates', printerId);
+            } else if (event.data.type === 'bambu-control') {
+              const printerId = event.data.printerId;
+              const action = event.data.action;
+              const temperature = event.data.temperature;
+              const fanType = event.data.fanType;
+              const speed = event.data.speed;
+              // Proxying Bambu control command
+
+              // Проксируем команду управления в main процесс через IPC
+              ipcRenderer.send('bambu-control', printerId, action, {
+                temperature: temperature,
+                fanType: fanType,
+                speed: speed,
+              });
+            }
+          });
+        }
+
+        addTab(printerData) {
+          const tabId = printerData.id;
+          // Adding tab for printer
+
+          // Создаем вкладку
+          const tabElement = document.createElement('div');
+          tabElement.className = 'tab';
+          tabElement.dataset.tabId = tabId;
+
+          const printerIcon = printerData.type === 'bambu' ? '🎋' : '🖨️';
+          const tabName = document.createElement('span');
+          tabName.className = 'tab-name';
+          tabName.textContent = `${printerIcon} ${printerData.name}`;
+          tabElement.appendChild(tabName);
+          document.title = printerData.name;
+
+          // Создаем контейнер для iframe
+          const iframeContainer = document.createElement('div');
+          iframeContainer.className = 'iframe-container';
+          iframeContainer.dataset.tabId = tabId;
+
+          const isBambu = printerData.type === 'bambu';
+          const printerUrl = this.printerUrl(printerData);
+
+          iframeContainer.innerHTML = `
+                    <iframe 
+                        src="${printerUrl}"
+                        class="printer-iframe"
+                        style="width: 100%; height: 100%; border: none;"
+                        allow="autoplay; camera; microphone; display-capture"
+                        allowfullscreen
+                    ></iframe>
+                    <div class="loading-indicator" id="loading-${tabId}">
+                        <div class="loading-spinner"></div>
+                        <p></p>
+                    </div>
+                `;
+
+          const iframe = iframeContainer.querySelector('.printer-iframe');
+
+          const loadingIndicator = iframeContainer.querySelector('.loading-indicator');
+          loadingIndicator.querySelector('p').textContent =
+            `${t('loading_interface')} ${printerData.name}...`;
+
+          // Обработчики событий iframe
+          iframe.addEventListener('load', () => {
+            // Событие приходит и для страницы ошибки: её закрывает showLoadError()
+            if (this.tabs.get(tabId)?.failed) return;
+            loadingIndicator.style.display = 'none';
+
+            // Для Bambu Lab отправляем printer ID в iframe
+            if (isBambu) {
+              try {
+                iframe.contentWindow.postMessage(
+                  {
+                    type: 'set-printer-id',
+                    printerId: tabId,
+                  },
+                  '*',
+                );
+
+                // Отправляем переводы в Bambu Lab iframe
+                sendTranslations({ isBambu, iframe });
+
+                // Также отправляем через IPC для связи с main process
+                ipcRenderer.send('bambu-interface-ready', tabId);
+
+                // Запускаем обновления камеры после загрузки iframe
+                // Requesting camera start
+                setTimeout(() => {
+                  ipcRenderer.send('start-camera-updates', tabId);
+                }, 500);
+              } catch (error) {
+                // Error sending printer ID to iframe
+              }
+            }
+          });
+
+          // Добавляем элементы в DOM
+          document.getElementById('tabsContainer').appendChild(tabElement);
+          document.getElementById('tabContent').appendChild(iframeContainer);
+
+          // Сохраняем вкладку
+          this.tabs.set(tabId, {
+            element: tabElement,
+            container: iframeContainer,
+            iframe: iframe,
+            printer: printerData,
+            url: printerUrl,
+            isBambu: isBambu,
+          });
+
+          this.activeTabId = tabId;
+          this.renderActions();
+          if (printerData.hasPlug) ipcRenderer.send('printer-tab-action', tabId, 'power-status');
+
+          // Tab added successfully
+        }
+
+        retryLoad(tabId) {
+          if (this.tabs.has(tabId)) {
+            const tab = this.tabs.get(tabId);
+            const loadingIndicator = tab.container.querySelector('.loading-indicator');
+            tab.failed = false;
+
+            loadingIndicator.innerHTML = `
+                        <div class="loading-spinner"></div>
+                        <p></p>
+                    `;
+            loadingIndicator.querySelector('p').textContent =
+              `${t('retry_loading')} ${tab.printer.name}...`;
+            loadingIndicator.style.display = 'flex';
+
+            // Retrying load
+            tab.iframe.src = tab.url;
+          }
+        }
+
+        sendDataToBambuInterface(printerId, data) {
+          // sendDataToBambuInterface called
+          // Checking if tabs exist
+
+          if (!this.tabs.has(printerId)) {
+            // Tab not found for Bambu data
+            // Available tabs listed
+            return;
+          }
+
+          const tab = this.tabs.get(printerId);
+          // Tab found
+          // Checking if tab is Bambu type
+
+          if (!tab.isBambu) {
+            // Tab is not Bambu type
+            return;
+          }
+
+          // Sending data to Bambu interface
+          // Checking iframe existence
+          // Checking contentWindow existence
+
+          try {
+            // Отправляем данные в iframe через postMessage
+            if (tab.iframe && tab.iframe.contentWindow) {
+              tab.iframe.contentWindow.postMessage(
+                {
+                  type: 'bambu-data-update',
+                  data: data,
+                },
+                '*',
+              );
+              // postMessage sent successfully
+            } else {
+              // iframe or contentWindow not available
+            }
+          } catch (error) {
+            console.error(
+              '[sendDataToBambuInterface] Error sending data to Bambu interface:',
+              error,
+            );
+          }
+        }
+
+        sendCameraToBambuInterface(printerId, imageDataUrl) {
+          console.log('[CAMERA TABS] sendCameraToBambuInterface called for:', printerId);
+
+          if (!this.tabs.has(printerId)) {
+            console.log('[CAMERA TABS] Tab not found:', printerId);
+            return;
+          }
+
+          const tab = this.tabs.get(printerId);
+          if (!tab.isBambu) {
+            console.log('[CAMERA TABS] Not a Bambu tab');
+            return;
+          }
+
+          try {
+            if (tab.iframe && tab.iframe.contentWindow) {
+              tab.iframe.contentWindow.postMessage(
+                {
+                  type: 'camera-update',
+                  imageDataUrl: imageDataUrl,
+                },
+                '*',
+              );
+              console.log('[CAMERA TABS] Camera image sent to iframe');
+            }
+          } catch (error) {
+            console.error('[CAMERA TABS] Error sending camera to iframe:', error);
+          }
+        }
+      }
+
+      // Инициализация менеджера вкладок
+      function initTabsManager() {
+        window.tabsManager = new PrinterTabsManager();
+      }
+
+      // Инициализация при загрузке страницы
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initTabsManager);
+      } else {
+        // DOM уже загружен
+        initTabsManager();
+      }
+    </script>
+  </body>
+</html>
